@@ -1,6 +1,6 @@
 {
 	"name": "rolldown-pnpm-config",
-	"version": "3.0.6",
+	"version": "3.0.7",
 	"private": true,
 	"description": "A dogfooding example of our plugin",
 	"repository": {
