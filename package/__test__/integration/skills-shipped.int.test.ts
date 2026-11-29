@@ -1,6 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Yaml } from "@effected/yaml";
+import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { frontmatter, relativeLinks, scalar, skillMarkdown } from "./utils/skill-markdown.js";
 
@@ -9,6 +12,7 @@ const built = join(pkgRoot, "dist", "prod", "npm", "pkg");
 const sourceSkills = join(pkgRoot, "skills");
 const SKILLS = ["rolldown-pnpm-config"];
 const REFERENCES = ["wiring.md", "catalogs.md", "sync.md"];
+const ASSETS = ["catalog-sync.yml", "pre-push.sh"];
 const hasBuild = existsSync(built);
 if (!hasBuild) {
 	console.warn("skills-shipped: dist/prod/npm/pkg is absent; run `pnpm run build` to exercise this test");
@@ -60,7 +64,48 @@ describe("agent skills in source", () => {
 	}
 });
 
+describe("skill assets in source", () => {
+	const assets = join(sourceSkills, "rolldown-pnpm-config", "assets");
+
+	it("holds the workflow and the pre-push gate", () => {
+		for (const file of ASSETS) expect(existsSync(join(assets, file)), file).toBe(true);
+	});
+
+	it("catalog-sync.yml parses as YAML through @effected/yaml", () => {
+		const result = Yaml.parseResult(readFileSync(join(assets, "catalog-sync.yml"), "utf8"));
+		expect(Result.isSuccess(result)).toBe(true);
+		const doc = Result.getOrThrow(result) as { name?: string; jobs?: Record<string, unknown> };
+		expect(doc.name).toBe("Catalog Sync");
+		expect(Object.keys(doc.jobs ?? {})).toContain("catalog-sync");
+	});
+
+	it("pre-push.sh passes bash -n", () => {
+		const run = spawnSync("bash", ["-n", join(assets, "pre-push.sh")], { encoding: "utf8" });
+		expect(run.stderr).toBe("");
+		expect(run.status).toBe(0);
+	});
+
+	it("pre-push.sh runs sync --local directly, never --check (the pair is a usage error)", () => {
+		const text = readFileSync(join(assets, "pre-push.sh"), "utf8");
+		expect(text).toMatch(/rolldown-pnpm-config sync --local /);
+		expect(text).not.toContain("--check");
+		expect(text).not.toContain("catalog:check");
+	});
+
+	it("the workflow branches on the JSON evaluated field", () => {
+		const text = readFileSync(join(assets, "catalog-sync.yml"), "utf8");
+		expect(text).toContain("--format json");
+		expect(text).toContain(".evaluated");
+	});
+});
+
 describe.skipIf(!hasBuild)("agent skills in the built package", () => {
+	it("ships the skill assets", () => {
+		for (const file of ASSETS) {
+			expect(existsSync(join(built, "skills", "rolldown-pnpm-config", "assets", file)), file).toBe(true);
+		}
+	});
+
 	for (const name of SKILLS) {
 		it(`ships skills/${name}/SKILL.md with matching frontmatter`, () => {
 			const file = join(built, "skills", name, "SKILL.md");

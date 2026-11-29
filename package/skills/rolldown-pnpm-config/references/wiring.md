@@ -154,23 +154,34 @@ Every field the CLI reads. Unknown keys are rejected, and a config with no
 
 ## Workflow and hook templates
 
-The skill's `assets/` directory (beside `SKILL.md`) holds the Catalog Sync
-workflow (`catalog-sync.yml`) and the pre-push gate (`pre-push.sh`). Copy each
-into the repository and replace every placeholder (the plugin's package name,
-the config path, the App's client id and key secret names). If `assets/` is
-not there, the installed `rolldown-pnpm-config` predates them; follow the
-shape below.
+Two templates live in the skill's `assets/` directory. Copy each into the
+repository and replace every placeholder; the comments at the top of each
+file list them.
+
+| Template | Copy to | Placeholders |
+| --- | --- | --- |
+| [catalog-sync.yml](../assets/catalog-sync.yml) | `.github/workflows/catalog-sync.yml` | `<PLUGIN_DIR>`, `<CONFIG_PATH>` (relative to the plugin package), `<PLUGIN_PACKAGE>`, `<OWNER>`/`<REPO>`, the `APP_CLIENT_ID` variable and `APP_PRIVATE_KEY` secret |
+| [pre-push.sh](../assets/pre-push.sh) | `.husky/pre-push` (or your hook runner's equivalent) | `<PLUGIN_PACKAGE>`, `<PLUGIN_DIR>`, `<CONFIG_PATH>` |
 
 - **Catalog Sync workflow.** Runs on the changesets release PR
-  (`changeset-release/main`). Order: `catalog:check` with
-  `continue-on-error` (the gate, before anything mutates), `catalog:sync`,
-  detect changes with `git status --porcelain` (not `git diff`, which misses
-  an untracked first changeset), build and test, commit through the GraphQL
-  `createCommitOnBranch` mutation with an App token so the commit is signed,
-  then write the `Catalog Sync` check run once, in an `always()` step, with
-  its conclusion already decided. Branch on the check's JSON `evaluated` so
-  an unevaluated section is not reported as drift.
-- **Pre-push gate.** Skip in CI. Build the plugin through turbo (the gate
-  reads the built pnpmfile), then run
-  `rolldown-pnpm-config sync <config> --local` in the plugin package. Put it
-  outside any section a tool manages in `.husky/pre-push`, never inside one.
+  (`changeset-release/main`). Order: `sync --check --format json` with
+  `continue-on-error` (the gate, before anything mutates), a step that reads
+  the JSON `evaluated` field, `sync`, detect changes with
+  `git status --porcelain` (not `git diff`, which misses an untracked first
+  changeset), build, commit through the GraphQL `createCommitOnBranch`
+  mutation with an App token so the commit is signed, then write the
+  `Catalog Sync` check run once, in an `always()` step, with its conclusion
+  already decided. The workflow branches on `evaluated`, not on the check's
+  exit: exit 1 means either a finding or a section that could not be
+  evaluated, and only an evaluated run is allowed to call anything drift or
+  run the sync. The check calls the CLI through `pnpm exec` so stdout is
+  exactly the JSON document. If you set `sync.commit.messagePath`, change
+  `COMMIT_MESSAGE_PATH` in the commit step to match. The App needs
+  `contents: write` on the repository; add your own runtime setup and test
+  steps where the template marks them.
+- **Pre-push gate.** Skips in CI, builds the plugin through turbo (the gate
+  reads the built pnpmfile), then runs
+  `pnpm exec rolldown-pnpm-config sync --local <CONFIG_PATH>` in the plugin
+  package. It calls the CLI directly, never `catalog:check --local`. Put it
+  outside any section a tool manages in `.husky/pre-push` (a block a tool
+  regenerates would drop it).
