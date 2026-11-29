@@ -48,6 +48,21 @@ describe("rippleMismatches", () => {
 		}),
 	);
 
+	it.effect("carries the derivation's warning when lock-minor meets a prerelease, and pins the exact version", () =>
+		Effect.gen(function* () {
+			const ripples = yield* rippleMismatches([entryA()], new Map([["@x/a", "0.5.0-next.1"]]));
+			expect(ripples[0]?.peer).toBe("^0.5.0-next.1");
+			expect(ripples[0]?.warning).toContain("lock-minor cannot floor the prerelease");
+		}),
+	);
+
+	it.effect("carries no warning key when the derivation is clean", () =>
+		Effect.gen(function* () {
+			const ripples = yield* rippleMismatches([entryA()], new Map([["@x/a", "0.5.0"]]));
+			expect(ripples[0] !== undefined && "warning" in ripples[0]).toBe(false);
+		}),
+	);
+
 	it.effect("keeps the entry's operator", () =>
 		Effect.gen(function* () {
 			const ripples = yield* rippleMismatches(

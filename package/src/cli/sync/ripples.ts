@@ -18,6 +18,11 @@ export interface Ripple {
 	readonly to: string;
 	/** The recomputed peer range; undefined when the entry declares none. */
 	readonly peer: string | undefined;
+	/**
+	 * Present when the peer derivation degraded (`lock-minor` on a prerelease
+	 * pins the exact version instead). A warning for the reader, never a failure.
+	 */
+	readonly warning?: string;
 }
 
 /**
@@ -43,11 +48,17 @@ export const rippleMismatches = Effect.fn("Sync.rippleMismatches")(function* (
 		if (entry.currentRange === to) continue;
 		// `to` is a plan version behind an operator the entry already parsed, so
 		// derivation cannot reject it: a failure here is a defect, not input.
-		const peer =
-			entry.peer === undefined
-				? undefined
-				: (yield* Effect.orDie(derivePeerRange(to, entry.strategy ?? "lock-minor"))).range;
-		ripples.push({ catalog: entry.catalog, pkg: entry.pkg, from: entry.currentRange, to, peer });
+		const derived =
+			entry.peer === undefined ? undefined : yield* Effect.orDie(derivePeerRange(to, entry.strategy ?? "lock-minor"));
+		const warning = derived?.warning?.message;
+		ripples.push({
+			catalog: entry.catalog,
+			pkg: entry.pkg,
+			from: entry.currentRange,
+			to,
+			peer: derived?.range,
+			...(warning !== undefined ? { warning } : {}),
+		});
 	}
 	return ripples as readonly Ripple[];
 });
