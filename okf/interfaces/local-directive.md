@@ -7,7 +7,7 @@ resource: ../../package/src/define-plugin.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-29T04:10:41Z
 sources:
   - id: define-plugin-ts
     resource: ../../package/src/define-plugin.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: 1351287bc0f6b830
+    body: 8cc5cbb4759bc57a
 ---
 
 # LocalDirective
@@ -34,7 +34,12 @@ interface LocalDirective<T> {
 
 Every key is optional.[^define-plugin-ts] The `local` field of
 `PluginConfig` accepts, per key, either a raw value or a `LocalDirective`
-wrapping one (`define-plugin.ts:94-111`).[^define-plugin-ts] This is
+wrapping one, for every config key except `name`, `local`,
+`overridesFromCatalogs` and `sync`, plus the plugin-only
+`localPatchesDir`.[^define-plugin-ts] `export` applies only the keys that
+are managed workspace settings; the rest never reach
+`pnpm-workspace.yaml` (see
+[export and preview commands](export-preview-commands.md)). This is
 export-time only: the `local` field is documented as "Export-only
 overrides ... Ignored by the build and the shipped pnpmfile"
 (`define-plugin.ts:94-99`).[^define-plugin-ts]

@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:01:28Z
+  at: 2026-11-29T04:10:41Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 92b92b159eba43e1
+    body: c555982558d16f36
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -86,6 +86,13 @@ the default enforcement per field.[^define-plugin]
   top-level field — plugin metadata, never written to
   `pnpm-workspace.yaml` and not a descriptor field; see
   [{ base, manifest, name } contract](base-manifest-name.md).[^define-plugin]
+  `local` does not accept it either: `local.name` is a type error.
+- `local` accepts `localPatchesDir` plus every managed setting, `catalogs`
+  included, each as a bare value or a [LocalDirective](local-directive.md).
+  `export` and `preview` apply only the keys that are managed workspace
+  settings (`WORKSPACE_FIELDS`); `localPatchesDir` steers patch discovery
+  and never reaches `pnpm-workspace.yaml`, and any other non-setting key a
+  config carries at run time is ignored.
 
 ### The three key-checked-only fields
 

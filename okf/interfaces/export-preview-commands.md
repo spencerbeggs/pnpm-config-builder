@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-29T04:10:41Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
@@ -15,9 +15,11 @@ sources:
     resource: ../../package/src/cli/commands/preview.ts
   - id: local-merge-ts
     resource: ../../package/src/cli/local-merge.ts
+  - id: effective-ts
+    resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: a65da0f5eb7d4bd9
+    body: ddd0f84634748b1f
 ---
 
 # export and preview commands
@@ -49,6 +51,15 @@ crash leaves the old content or the new content, whole. A symlinked target keeps
 its link and a file keeps its mode. The directory must be writable as well as
 the file, and a read-only target is refused rather than overwritten; either
 fails with `Cannot write <path>` and leaves the file untouched.[^export-ts]
+
+## Only managed settings are written
+
+`export` applies a `local` key only when it names a managed workspace
+setting (`WORKSPACE_FIELDS`, `package/src/cli/effective.ts`). Plugin-only
+keys such as `localPatchesDir`, which steers patch discovery, and any other
+key that is not a pnpm setting never reach `pnpm-workspace.yaml`, in the
+write or in the dry-run diff. `overrides` still always runs, so its
+file-protocol entries are preserved with no `local` at all.[^effective-ts]
 
 ## Union fields keep the file's entries
 
@@ -102,3 +113,4 @@ from the directory the CLI was invoked in.[^export-ts][^preview-ts]
 [^export-ts]: export-ts
 [^preview-ts]: preview-ts
 [^local-merge-ts]: local-merge-ts
+[^effective-ts]: effective-ts

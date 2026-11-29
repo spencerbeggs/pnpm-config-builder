@@ -38,6 +38,29 @@ describe("effectiveManaged", () => {
 	});
 });
 
+describe("effectiveManaged local keys", () => {
+	it("never writes a plugin-only local key such as localPatchesDir", () => {
+		const out = effectiveManaged({}, { localPatchesDir: "x" }, {}, {}, undefined);
+		expect("localPatchesDir" in out).toBe(false);
+	});
+
+	it("never writes a local key that is not a managed setting", () => {
+		const out = effectiveManaged({}, { name: "@x/cfg", notASetting: true }, {}, {}, undefined);
+		expect(out).toEqual({});
+	});
+
+	it("still applies a local catalogs entry", () => {
+		const out = effectiveManaged(
+			{ catalogs: { silk: { a: "^1" } } },
+			{ catalogs: { strategy: "union", value: { mine: { b: "^2" } } } },
+			{},
+			{},
+			undefined,
+		);
+		expect(out.catalogs).toEqual({ silk: { a: "^1" }, mine: { b: "^2" } });
+	});
+});
+
 describe("vanillaManaged", () => {
 	it("applies excludeByRepo but no local/preserve", () => {
 		const managed = { publicHoistPattern: ["@x/cli", "@x/keep"], overrides: { a: "^1" } };

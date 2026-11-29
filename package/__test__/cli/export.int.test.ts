@@ -180,6 +180,33 @@ export const plugin = PnpmConfigPlugin({
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("never writes local.localPatchesDir into pnpm-workspace.yaml (#354)", () =>
+		Effect.gen(function* () {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-local-only-"));
+			const configFile = join(dir, "savvy.build.ts");
+			writeFileSync(
+				configFile,
+				`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ local: { localPatchesDir: "patches-src", publicHoistPattern: ["@local/*"] },
+ catalogs: { silk: { packages: { typescript: "^5.9.0" } } },
+});
+`,
+				"utf8",
+			);
+			const workspacePath = join(dir, "pnpm-workspace.yaml");
+			writeFileSync(workspacePath, "packages:\n  - pkg/*\n", "utf8");
+			const preview = yield* runExport({ configFile, workspacePath, preview: true });
+			expect(preview.rendered).not.toContain("localPatchesDir");
+			expect(plainText(preview.diff)).not.toContain("localPatchesDir");
+			yield* runExport({ configFile, workspacePath, preview: false });
+			const out = parseWorkspace(readFileSync(workspacePath, "utf8"));
+			expect("localPatchesDir" in out).toBe(false);
+			expect(out.publicHoistPattern).toEqual(["@local/*"]); // a real setting still applies
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("creates a fresh file when none exists", () =>
 		Effect.gen(function* () {
 			const { configFile, workspacePath } = setup();

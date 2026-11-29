@@ -101,7 +101,9 @@ export interface PluginConfig {
 	 * Export-only overrides. Each field set here replaces, or with a
 	 * {@link LocalDirective} merges into, the corresponding generated field when
 	 * running `rolldown-pnpm-config export` or `preview`. Ignored by the build
-	 * and the shipped pnpmfile.
+	 * and the shipped pnpmfile. Only managed pnpm settings reach
+	 * `pnpm-workspace.yaml`; `localPatchesDir` is read by patch discovery and
+	 * never written.
 	 */
 	readonly local?: {
 		/**
@@ -111,7 +113,7 @@ export interface PluginConfig {
 		 */
 		readonly localPatchesDir?: string;
 	} & {
-		readonly [K in Exclude<keyof PluginConfig, "overridesFromCatalogs" | "sync">]?:
+		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "overridesFromCatalogs" | "sync">]?:
 			| PluginConfig[K]
 			| LocalDirective<PluginConfig[K]>;
 	};

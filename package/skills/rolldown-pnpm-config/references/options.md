@@ -72,14 +72,16 @@ excluded.
 ### `local`
 
 Export-only (`export` and `preview`). Typed as `localPatchesDir` plus any
-other config key except `overridesFromCatalogs` and `sync`. A value is a bare
-value, which replaces the generated one, or a `LocalDirective` (see below).
+managed setting, `catalogs` included (not `name`, `local`,
+`overridesFromCatalogs` or `sync`). A value is a bare value, which replaces
+the generated one, or a `LocalDirective` (see below). Only managed settings
+reach `pnpm-workspace.yaml`: `localPatchesDir` steers patch discovery and is
+never written, and any other key that is not a setting is ignored.
 
 | Key | Meaning |
 | --- | --- |
 | `local.localPatchesDir` | Root searched for distributed patches. Default `public/patches/` beside the build file. The local-only `patches/` folder detection is independent |
 | `local.catalogs` | Replaces the managed `catalogs` map before it is overlaid on the file; the overlay then replaces each catalog it names and keeps the file's other catalogs |
-| `local.name` | No effect on the plugin's `name`, which `local` never touches. The key is typed, but `export` writes every `local` key into `pnpm-workspace.yaml` as written (`localPatchesDir` included), so it would add a stray `name:` entry. Do not set it |
 | `local.<setting>` | A managed setting's override; see "Value forms" |
 
 ### `overridesFromCatalogs`
