@@ -5,7 +5,7 @@ description: What this project is, its boundaries, and its non-goals.
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T04:57:23Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: package-json
     resource: ../package/package.json
@@ -15,7 +15,7 @@ sources:
     resource: ../package/src/runtime/enforcement.ts
 x-okfit-integrity:
   generated:
-    body: 0f69252427716e72
+    body: ba941b145e568cb6
 ---
 
 # rolldown-pnpm-config
@@ -46,13 +46,15 @@ Within `package/`, the library owns: the authoring API (`PnpmConfigPlugin({...})
 `package/src/plugin/index.ts`), the build-time `freeze` step
 (`package/src/plugin/freeze.ts`), the policy table
 (`package/src/registry.ts`), the zero-dependency runtime the pnpmfile ships
-(`package/src/runtime/`), and two developer-facing CLI subsystems registered
-in `package/src/cli/bin.ts` — `upgrade` (rewrites catalog version ranges in
-place) and `export`/`preview` (materializes the plugin config into a
-consumer's `pnpm-workspace.yaml` and previews the result). The package also
+(`package/src/runtime/`), and three developer-facing CLI subsystems registered
+in `package/src/cli/root.ts` — `upgrade` (rewrites catalog version ranges in
+place), `export`/`preview` (materializes the plugin config into a
+consumer's `pnpm-workspace.yaml` and previews the result) and `sync` (keeps
+the plugin's own catalog at the next release's versions and gates it). The package also
 ships an optional patch-distribution mechanism (`package/src/patches/`) so a
 plugin author can distribute pnpm dependency patches through their
-config-dependency plugin.
+config-dependency plugin, and an agent skill (`package/skills/`) that
+teaches an agent to wire, operate and sync a plugin repository.
 
 ## Non-goals
 
@@ -72,7 +74,8 @@ config-dependency plugin.
   dependency-free pnpmfile (`package/src/runtime/enforcement.ts:11`).[^runtime-enforcement]
 - **Builds never write.** The build path only reads a plugin author's
   config; rewriting a config file (including workspace-sourced catalog
-  entries) is the sole responsibility of the `upgrade` CLI
-  (`package/src/cli/commands/upgrade.ts`), never the build plugin.
+  entries) is the sole responsibility of the CLI — `upgrade`
+  (`package/src/cli/commands/upgrade.ts`) and write-mode `sync` — never the
+  build plugin.
 
 [^runtime-enforcement]: runtime-enforcement

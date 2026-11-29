@@ -44,9 +44,9 @@ unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
 
 Unknown keys are rejected, and `sync` with no block is a usage error (exit 64)
 when the CLI needs it. `members.scope` and `members.exclude` match package
-names. `members.packages` matches workspace-relative paths (not names, despite
-its TSDoc). A member counts when its `publishConfig.access` is `"public"`; the
-plugin package is always excluded.
+names. `members.packages` matches workspace-relative paths. A member counts when
+its `publishConfig.access` is `"public"`; the plugin package is always
+excluded.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |

@@ -1,0 +1,60 @@
+---
+type: Decision
+title: Export unions union-strategy fields by default
+description: For fields whose strategy is arrayUnion or arrayRecordUnion, `export` keeps the entries already in `pnpm-workspace.yaml` instead of overwriting them; spotting an entry that has become unmanaged is left to the user.
+status: draft
+generated:
+  by: okfit/claude-code
+  at: 2026-11-29T03:41:48Z
+sources:
+  - id: local-merge-ts
+    resource: ../../package/src/cli/local-merge.ts
+  - id: effective-ts
+    resource: ../../package/src/cli/effective.ts
+  - id: arrays-ts
+    resource: ../../package/src/runtime/strategies/arrays.ts
+tags:
+  - architecture
+  - dx
+x-okfit-integrity:
+  generated:
+    body: b150539079484e06
+---
+
+# Export unions union-strategy fields by default
+
+## Context
+
+At install, the runtime unions a union-strategy field with what the
+consumer's file holds, so a hand-added entry survives.[^arrays-ts] Config
+dependencies have no union strategy of their own at export time, so `export`
+rewrote the field from the managed value alone and silently dropped consumer
+entries the install would have kept. Authors worked around this by repeating
+the consumer's entries under `local`.
+
+## Decision
+
+`export` follows the runtime for fields whose strategy is `arrayUnion` or
+`arrayRecordUnion` (`UNION_EXPORT_FIELDS`, derived from `FIELD_REGISTRY`): the
+existing file's entries are kept, and record fields are unioned per key.[^local-merge-ts]
+`local` `strategy: "difference"` still removes entries, a bare `local`
+value still overrides the managed value, and `strategy: "rewrite"` opts a
+field back into overwrite.[^effective-ts] Noticing that a kept entry has
+become unmanaged is left to the user; `export` does not report it. See
+[export and preview commands](../interfaces/export-preview-commands.md) and
+[LocalDirective](../interfaces/local-directive.md).
+
+## Alternatives rejected
+
+- **Document "put repo-specific entries under `local`".** No contract
+  change, but `export` keeps disagreeing with the runtime and loses entries
+  without a word.
+- **Detect and report dropped-out entries.** Rejected as out of scope: the
+  user would rather keep a stale entry than lose one silently, and pruning is
+  a deliberate act.
+- **Change map-typed fields too.** Their strategies (`mapChildWins`,
+  `sectionMerge`) differ; that is left for a follow-up.
+
+[^local-merge-ts]: local-merge-ts
+[^effective-ts]: effective-ts
+[^arrays-ts]: arrays-ts

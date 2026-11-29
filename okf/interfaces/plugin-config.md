@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T04:57:23Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: a1c3a4beb572a6d5
+    body: 9285626f86dedca4
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -78,7 +78,11 @@ the default enforcement per field.[^define-plugin]
   Like `:peers`, the derived catalog is never a declaration: neither
   catalog directive accepts it, and `upgrade` never sees it. See
   [exact catalog variant](../decisions/exact-catalog-variant.md).
-- `name: string` (`package/src/define-plugin.ts:39`) is a required
+- `sync?: SyncConfig` is a top-level, CLI-only block: it configures
+  `rolldown-pnpm-config sync` and is read statically like `local`. It is not
+  a pnpm setting, so it never reaches `base`, `manifest` or the pnpmfile, and
+  `local` does not accept it. See [sync config](#the-sync-block) below.
+- `name: string` (`package/src/define-plugin.ts`) is a required
   top-level field — plugin metadata, never written to
   `pnpm-workspace.yaml` and not a descriptor field; see
   [{ base, manifest, name } contract](base-manifest-name.md).[^define-plugin]
@@ -103,6 +107,38 @@ Each stays fully covered by the guard's *key* check
 `PluginConfig` entirely still fails `typecheck` — only the per-value
 comparison (`_AssertNoValueDrift`, `plugin-config.test-d.ts:51-66`) is
 skipped for these three.[^drift-guard-test]
+
+### The sync block
+
+`SyncConfig` (`package/src/define-plugin.ts`) holds the per-repository
+settings of the [sync command](sync-command.md):[^define-plugin]
+
+- `catalog: string` — the catalog `sync` owns; it must be declared in
+  `catalogs`.
+- `members.scope: string` — a glob over package **names** (for example
+  `"@effected/*"`) selecting the members a catalog must carry.
+- `members.packages?: string[]` — globs over workspace-relative package
+  **paths** (for example `"packages/*"`), not names, narrowing which
+  workspace packages are discovered; omitted, every workspace package in the
+  scope is considered.
+- `members.exclude?: string[]` — package names or globs over names left out
+  of the scope. The plugin's own package is always excluded.
+- `changeset?: { path?, bump? }` — the running-list changeset (default
+  `.changeset/catalog-sync.md`, bump `patch`).
+- `commit?: { scope?, messagePath? }` — the commit scope (default the
+  catalog name) and the message file (default
+  `.changeset/catalog-sync.commit.txt`).
+- `floors?: boolean` — manage `.changeset/breaking-floor-*.md` (default
+  `false`). `sync --check` reports a floor section only when those files
+  differ from what the release plan derives; a write-mode `sync` raises them,
+  writing or deleting the files, before it reads the plan.
+- `local?: { pnpmfile?, catalogs? }` — for `--local`: the built pnpmfile
+  (default `dist/prod/npm/pkg/pnpmfile.mjs`) and the catalogs compared with
+  `pnpm-workspace.yaml` (default every served catalog except the sync
+  catalog and its `:peers` twin).
+
+Unknown keys are rejected, and a config with no `sync` block fails the
+command as a usage error.
 
 ## What is not part of the promise
 

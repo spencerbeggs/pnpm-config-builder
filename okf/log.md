@@ -1,5 +1,18 @@
 # Log
 
+## 2026-11-29
+
+* Updated Build the package
+* Updated CLI
+* Updated CLI output, audience and exit codes
+* Added Catalog sync lives in the CLI
+* Added Export unions union-strategy fields by default
+* Updated LocalDirective
+* Updated PnpmConfigPlugin authoring surface
+* Updated export and preview commands
+* Updated rolldown-pnpm-config
+* Added sync command
+
 ## 2026-11-25
 
 * Updated "lock" pins to the version verbatim

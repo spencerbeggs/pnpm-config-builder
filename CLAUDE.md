@@ -24,10 +24,10 @@ task touches the area it covers; do not load the bundle by default.
   (the build-time engine, `PnpmConfigPlugin`, freeze), `runtime.md` (the
   zero-dependency pnpmfile runtime, `createHooks`, strategy table),
   `settings-policy.md` (the `FIELD_REGISTRY` policy table over the 110
-  managed pnpm settings), `cli.md` (`upgrade`, `export`, `preview`),
+  managed pnpm settings), `cli.md` (`upgrade`, `export`, `preview`, `sync`),
   `patches.md` (patch discovery and path rewrite). Load the matching module
   before editing `package/src/**` under that area.
-- `okf/decisions/` (24, two deprecated) — a choice made, the alternatives
+- `okf/decisions/` (26, two deprecated) — a choice made, the alternatives
   rejected, and why. Load before changing something that looks arbitrary —
   e.g. why builds never write (`builds-never-write.md`), why Effect is fenced
   to build time (`effect-at-build-time-only.md`), why every pnpm setting's
@@ -37,11 +37,11 @@ task touches the area it covers; do not load the bundle by default.
   link the package's TypeScript source through tsx
   (`workspace-source-links.md`) — before reversing it. A deprecated Decision
   names its replacement in `superseded_by`; read the successor instead.
-- `okf/interfaces/` (10) — contracts consumers depend on: the authoring
+- `okf/interfaces/` (11) — contracts consumers depend on: the authoring
   surface (`plugin-config.md`), the `{ base, manifest, name }` runtime payload
   (`base-manifest-name.md`), virtual module specifiers (`virtual-modules.md`),
   the managed-fields coverage list (`managed-pnpm-fields.md`), the
-  `upgrade`/`export`/`preview` CLI contracts, and the CLI's audience, stream
+  `upgrade`/`export`/`preview`/`sync` CLI contracts, and the CLI's audience, stream
   and exit-code contract (`cli-output.md`). Load before changing anything a
   plugin author's config or a consumer's build depends on.
 - `okf/conventions/` (7) — rules to follow, not descriptions of current
@@ -65,6 +65,11 @@ task touches the area it covers; do not load the bundle by default.
   setting): what freeze and export derive from it, and the compile-time guard
   that keeps `PluginConfig` honest against the catalog. Load before adding or
   editing a managed field's policy.
+
+The agent skill shipped in the package lives in
+`package/skills/rolldown-pnpm-config/` (`SKILL.md`, `references/`,
+`assets/`), copied into the build by `copy = ["skills"]` in
+`package/effected.toml`.
 
 ## Keeping the Bundle Current
 

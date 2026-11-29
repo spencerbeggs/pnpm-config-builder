@@ -6,7 +6,7 @@ resource: ../../package/effected.toml
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-25T19:25:41Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: effected-toml
     resource: ../../package/effected.toml
@@ -23,7 +23,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 9aa8288738735bae
+    body: 8c5e42b330e27cae
 ---
 
 # Build the package
@@ -55,6 +55,11 @@ There is one build of `package/` and no dev build. Workspace consumers
    load the package's source, and they hash `package/src/**` as an input
    instead.[^root-package-json][^turbo-json]
 
+4. `package/effected.toml` also sets `copy = ["skills"]`, so the agent skill
+   under `package/skills/rolldown-pnpm-config/` (`SKILL.md`, `references/`,
+   `assets/`) is copied into `dist/prod/npm/pkg/skills/`. pnpm discovers it
+   through a consumer's devDependency on the package.[^effected-toml]
+
 ## What the emitted manifest transform does
 
 The build emits `dist/prod/npm/pkg/package.json`, which differs from the
@@ -75,7 +80,8 @@ own.[^manifest-transform]
 ## Success
 
 `package/dist/prod/` holds `npm/pkg/` (the publishable package, whose
-`package.json` carries `"private": false` and a rewritten `exports` map),
+`package.json` carries `"private": false` and a rewritten `exports` map, and
+which includes `skills/`),
 plus `targets.json` and `issues.json`. No
 `package/dist/dev/` is produced.
 

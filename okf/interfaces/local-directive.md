@@ -7,7 +7,7 @@ resource: ../../package/src/define-plugin.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-25T19:25:41Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: define-plugin-ts
     resource: ../../package/src/define-plugin.ts
@@ -15,14 +15,14 @@ sources:
     resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: b7aed6c7e661de5a
+    body: 1351287bc0f6b830
 ---
 
 # LocalDirective
 
 ## Shape
 
-`LocalDirective<T>` (`package/src/define-plugin.ts:20-24`) is:
+`LocalDirective<T>` (`package/src/define-plugin.ts:25-29`) is:
 
 ```ts
 interface LocalDirective<T> {
@@ -34,32 +34,51 @@ interface LocalDirective<T> {
 
 Every key is optional.[^define-plugin-ts] The `local` field of
 `PluginConfig` accepts, per key, either a raw value or a `LocalDirective`
-wrapping one (`define-plugin.ts:47-56`).[^define-plugin-ts] This is
+wrapping one (`define-plugin.ts:94-111`).[^define-plugin-ts] This is
 export-time only: the `local` field is documented as "Export-only
 overrides ... Ignored by the build and the shipped pnpmfile"
-(`define-plugin.ts:42-46`).[^define-plugin-ts]
+(`define-plugin.ts:94-99`).[^define-plugin-ts]
 
 ## Merge semantics
 
 Applied by `applyLocalDirective(managed, raw, parsed, field)`
-(`package/src/cli/local-merge.ts:48-82`):
+(`package/src/cli/local-merge.ts:72-116`). It first computes a base value
+from the directive, then — for a union-strategy field — unions in what the
+existing file holds, then applies `preserve` for `overrides`:
 
-| Form | Effect |
+| Form | Effect on the base value |
 | --- | --- |
-| Bare value (no directive wrapper) | Overwrite the managed value (`local-merge.ts:62-63`). |
-| `{ value }` | Overwrite the managed value (`local-merge.ts:62-63`). |
-| `{ strategy: "union", value }` | Record merge — `{ ...managed, ...value }`, `value` wins on key clash — or array set-union, deduped with elements compared structurally (`local-merge.ts:22-35`, `local-merge.ts:56-58`). |
-| `{ strategy: "difference", value }` | Remove `value`'s keys from a managed record, or remove `value`'s elements from a managed array, matching elements structurally so an object matches whatever its key order (`local-merge.ts:22-35`). |
-| `{ strategy: "merge", value }` | Treated as `union` semantics (`local-merge.ts:56`). Used by `local.patchedDependencies` to upsert this plugin's owned keys while preserving unowned ones. |
-| `{ strategy: "rewrite" }` | Passthrough at this layer — carries no `value`, so `result = managed` (`local-merge.ts:64-66`); the actual rewrite happens in the patch pipeline (see [patch-distribution](patch-distribution.md)). |
-| `preserve` (overrides field only, applied after the above) | Copies back any entry from the existing file's `overrides` whose value string starts with `<proto>:` for a proto in the preserve list. Defaults to `DEFAULT_PRESERVE = ["file", "link", "workspace", "portal"]` when absent (`local-merge.ts:1-2`, `local-merge.ts:68-79`).[^local-merge-ts] |
+| Bare value (no directive wrapper) | Overwrite the managed value (`local-merge.ts:73-79`, `local-merge.ts:86-87`). |
+| `{ value }` | Overwrite the managed value (`local-merge.ts:86-87`). |
+| `{ strategy: "union", value }` | Record merge — `{ ...managed, ...value }`, `value` wins on key clash — or array set-union, deduped with elements compared structurally (`local-merge.ts:37-50`, `local-merge.ts:83-85`). |
+| `{ strategy: "difference", value }` | Remove `value`'s keys from a managed record, or remove `value`'s elements from a managed array, matching elements structurally so an object matches whatever its key order (`local-merge.ts:37-50`). |
+| `{ strategy: "merge", value }` | Treated as `union` semantics (`local-merge.ts:83`). Used by `local.patchedDependencies` to upsert this plugin's owned keys while preserving unowned ones. |
+| `{ strategy: "rewrite" }` | Passthrough at this layer — carries no `value`, so `result = managed` (`local-merge.ts:88-90`); the actual rewrite happens in the patch pipeline (see [patch-distribution](patch-distribution.md)). |
+
+Two further steps follow:
+
+- **Union fields keep the file.** For a field in `UNION_EXPORT_FIELDS`
+  (`local-merge.ts:15-19`: every field whose runtime strategy is
+  `arrayUnion` or `arrayRecordUnion`), and unless the directive is
+  `strategy: "rewrite"`, the existing file's value is unioned into the
+  result (`local-merge.ts:92-100`). Records of string arrays union per key
+  (`unionFile`, `local-merge.ts:53-62`). With `strategy: "difference"` the
+  `value` is subtracted from managed-plus-file, so a subtracted entry does
+  not come back from the file (`local-merge.ts:95-96`). `rewrite` is the
+  opt-out: the managed value wins and the file's entries are dropped. See
+  [export and preview commands](export-preview-commands.md).
+- **`preserve`** (`overrides` field only, applied last) copies back any
+  entry from the existing file's `overrides` whose value string starts with
+  `<proto>:` for a proto in the preserve list. It defaults to
+  `DEFAULT_PRESERVE = ["file", "link", "workspace", "portal"]` when absent
+  (`local-merge.ts:6`, `local-merge.ts:102-113`).[^local-merge-ts]
 
 ## `isLocalDirective` detection rule
 
-`isLocalDirective(v)` (`package/src/cli/local-merge.ts:13-17`) treats `v`
+`isLocalDirective(v)` (`package/src/cli/local-merge.ts:30-34`) treats `v`
 as the directive form when it is a non-array object whose keys are a
 **non-empty subset** of `DIRECTIVE_KEYS = {"preserve", "value",
-"strategy"}` (`local-merge.ts:4`). A real override record that happens to
+"strategy"}` (`local-merge.ts:21`). A real override record that happens to
 use foreign keys — for example a hand-written `overrides` map with a
 package named `preserve` or `value` mixed with other keys — is not
 mistaken for a directive as long as it carries at least one key outside

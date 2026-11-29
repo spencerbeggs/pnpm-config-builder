@@ -7,15 +7,17 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-05T22:58:21Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
   - id: preview-ts
     resource: ../../package/src/cli/commands/preview.ts
+  - id: local-merge-ts
+    resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: c7d671aaf8699a82
+    body: a65da0f5eb7d4bd9
 ---
 
 # export and preview commands
@@ -48,6 +50,29 @@ its link and a file keeps its mode. The directory must be writable as well as
 the file, and a read-only target is refused rather than overwritten; either
 fails with `Cannot write <path>` and leaves the file untouched.[^export-ts]
 
+## Union fields keep the file's entries
+
+For a field whose runtime strategy is `arrayUnion` or `arrayRecordUnion`
+(the set is derived from `FIELD_REGISTRY` as `UNION_EXPORT_FIELDS`),
+`export` writes the union of the managed value and what the file already
+holds, as install does. Entries a person added to `pnpm-workspace.yaml` are
+kept; deleting an entry that has since dropped out of management is the
+user's job, and `export` does not report it.[^local-merge-ts] Rules:
+
+- Record fields of string arrays are unioned per key and the keys sorted,
+  the same merge the runtime strategy uses (`unionRecord`).
+- A `local` directive of `strategy: "difference"` subtracts its `value` from
+  the union of managed and file, so a removed entry does not return from the
+  file.
+- A `local` bare value, or `{ value }`, overwrites the managed value first,
+  and the file's entries are then unioned onto that result.
+- `strategy: "rewrite"` opts the field out: the managed value wins and the
+  file's entries are dropped (see [LocalDirective](local-directive.md)).
+- Map-typed and scalar fields are unchanged: managed value replaces the
+  file's.
+
+`preview` shows the same result, since it is built from the same pipeline.
+
 ## `export [path] --dry-run [--full]`
 
 Runs the same pipeline but skips the write. Prints the canonical diff to
@@ -76,3 +101,4 @@ from the directory the CLI was invoked in.[^export-ts][^preview-ts]
 
 [^export-ts]: export-ts
 [^preview-ts]: preview-ts
+[^local-merge-ts]: local-merge-ts

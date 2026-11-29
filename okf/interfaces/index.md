@@ -8,5 +8,6 @@
 * [Virtual module specifiers](virtual-modules.md) - The two virtual module specifiers PnpmConfigPlugin serves and the ambient types a consumer opts into to type-check imports from them.
 * [export and preview commands](export-preview-commands.md) - The consumer-facing contract of \`rolldown-pnpm-config export \[path\]\` and \`rolldown-pnpm-config preview \[path\]\`.
 * [patch distribution](patch-distribution.md) - The authoring convention a plugin uses to distribute pnpm dependency patches through its config-dependency package.
+* [sync command](sync-command.md) - The consumer-facing contract of \`rolldown-pnpm-config sync \[config\]\` — write, \`--check\` and \`--local\` modes, the \`sync\` config block, the JSON document and the exit codes.
 * [upgrade command](upgrade-command.md) - The consumer-facing contract of \`rolldown-pnpm-config upgrade \[file\]\`.
 * [{ base, manifest, name } contract](base-manifest-name.md) - The plain-data payload that crosses from build time into the bundled zero-dependency runtime.
