@@ -8,8 +8,10 @@
 #                    lib/configs/pnpm-config.plugin.ts)
 #   <PLUGIN_PACKAGE> the plugin's package name (for example @acme/pnpm-plugin-acme)
 #   <OWNER>/<REPO>   the repository owner and name, for the App token scope
-#   APP_CLIENT_ID    a repository variable: the GitHub App's client id
-#   APP_PRIVATE_KEY  a repository secret: the App's private key
+#   <APP_ID_SECRET>  the name of the repository variable holding the GitHub
+#                    App's client id (for example APP_CLIENT_ID)
+#   <APP_KEY_SECRET> the name of the repository secret holding the App's
+#                    private key (for example APP_PRIVATE_KEY)
 #
 # If you set sync.commit.messagePath, change COMMIT_MESSAGE_PATH below to match.
 # Release flow assumed: the changesets release PR from changeset-release/main.
@@ -45,8 +47,10 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          # <APP_ID_SECRET>: name of the variable holding the App's client id.
+          client-id: ${{ vars.<APP_ID_SECRET> }}
+          # <APP_KEY_SECRET>: name of the secret holding the App's private key.
+          private-key: ${{ secrets.<APP_KEY_SECRET> }}
           owner: "<OWNER>"
           repositories: "<REPO>"
           permission-contents: write
@@ -74,6 +78,10 @@ jobs:
         # alone proves nothing; the next step reads the JSON. continue-on-error
         # keeps the exit as `outcome` and lets the sync below run.
         continue-on-error: true
+        # `shell: bash` runs with `-eo pipefail`; the default `bash -e {0}` has no
+        # pipefail, so the pipe into `tee` would hide the CLI's exit status and
+        # `outcome` would always read success.
+        shell: bash
         working-directory: "<PLUGIN_DIR>"
         run: pnpm exec rolldown-pnpm-config sync "<CONFIG_PATH>" --check --format json | tee "$RUNNER_TEMP/catalog-check.json"
 
@@ -84,20 +92,26 @@ jobs:
           # failure, a malformed changeset, an unreadable release plan) or when
           # the config could not be loaded. A missing or unparseable report
           # (a usage error prints nothing on stdout) counts as unevaluated.
-          evaluated=$(jq -r '.evaluated // false' "$RUNNER_TEMP/catalog-check.json" 2>/dev/null || echo false)
+          #
+          # `drift` is true when any section has status "findings". Both outputs
+          # come from the JSON, never from the check step's exit status.
+          report="$RUNNER_TEMP/catalog-check.json"
+          evaluated=$(jq -r '.evaluated // false' "$report" 2>/dev/null || echo false)
+          drift=$(jq -r '[.sections[]? | select(.status == "findings")] | length > 0' "$report" 2>/dev/null || echo false)
           echo "evaluated=$evaluated" >> "$GITHUB_OUTPUT"
+          echo "drift=$drift" >> "$GITHUB_OUTPUT"
 
       - name: Sync the catalog
-        # Only for an evaluated run: an unevaluated one is not drift, and the
-        # sync would hit the same cause.
-        if: steps.gate.outputs.evaluated == 'true'
+        # Only for an evaluated run with drift: an unevaluated one is not drift
+        # (the sync would hit the same cause), and a clean one needs no repair.
+        if: steps.gate.outputs.evaluated == 'true' && steps.gate.outputs.drift == 'true'
         id: catalog-sync
         working-directory: "<PLUGIN_DIR>"
         run: pnpm exec rolldown-pnpm-config sync "<CONFIG_PATH>"
 
       - name: Check for changes
         id: changes
-        if: steps.gate.outputs.evaluated == 'true'
+        if: steps.gate.outputs.evaluated == 'true' && steps.gate.outputs.drift == 'true'
         # `git status --porcelain`, not `git diff`: the first sync writes an
         # untracked changeset, which `git diff` cannot see.
         run: |
@@ -200,9 +214,9 @@ jobs:
           # so the check shows on the PR and branch protection can key on it.
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           JOB_STATUS: ${{ job.status }}
-          # `outcome` is the step's result BEFORE continue-on-error masks it.
-          CATALOG_CHECK: ${{ steps.catalog-check.outcome }}
+          # Both come from the check's JSON report, not its exit status.
           EVALUATED: ${{ steps.gate.outputs.evaluated }}
+          DRIFT: ${{ steps.gate.outputs.drift }}
           SYNC: ${{ steps.catalog-sync.outcome }}
           CHANGED: ${{ steps.changes.outputs.changed }}
           COMMIT_URL: ${{ steps.commit.outputs.commit-url }}
@@ -216,7 +230,7 @@ jobs:
             conclusion=failure
             title="Catalog check could not be evaluated"
             summary="At least one section of \`sync --check\` errored, so the catalog was neither confirmed nor repaired. This is not drift: fix the cause (registry or auth, a pending changeset, the release plan, the config) and rerun. See the run log."
-          elif [ "$CATALOG_CHECK" = "success" ]; then
+          elif [ "${DRIFT:-false}" != "true" ]; then
             conclusion=success
             title="Catalog is up to date"
             summary="\`sync --check\` found no drift."

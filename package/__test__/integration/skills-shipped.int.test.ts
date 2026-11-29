@@ -92,10 +92,29 @@ describe("skill assets in source", () => {
 		expect(text).not.toContain("catalog:check");
 	});
 
-	it("the workflow branches on the JSON evaluated field", () => {
+	it("the workflow derives drift from the JSON, not from the check step's exit", () => {
 		const text = readFileSync(join(assets, "catalog-sync.yml"), "utf8");
-		expect(text).toContain("--format json");
-		expect(text).toContain(".evaluated");
+		const doc = Result.getOrThrow(Yaml.parseResult(text)) as {
+			jobs: {
+				"catalog-sync": { steps: Array<{ id?: string; name?: string; shell?: string; if?: string; run?: string }> };
+			};
+		};
+		const steps = doc.jobs["catalog-sync"].steps;
+		const check = steps.find((step) => step.id === "catalog-check");
+		const gate = steps.find((step) => step.id === "gate");
+		const report = steps.find((step) => step.name?.startsWith("Report the catalog check run"));
+		expect(check?.shell === "bash" || /set -o pipefail/.test(check?.run ?? "")).toBe(true);
+		expect(check?.run).toContain("--format json");
+		expect(gate?.run).toContain(".evaluated");
+		expect(gate?.run).toContain("findings");
+		expect(gate?.run).toContain("drift=");
+		expect(report?.if).toBe("always()");
+		expect(report?.run).not.toContain("catalog-check.outcome");
+		expect(report).toBeDefined();
+		expect(JSON.stringify(report)).not.toContain("catalog-check.outcome");
+		expect(text.match(/\/check-runs/g)).toHaveLength(1);
+		const sync = steps.find((step) => step.id === "catalog-sync");
+		expect(sync?.if).toContain("steps.gate.outputs.drift");
 	});
 });
 

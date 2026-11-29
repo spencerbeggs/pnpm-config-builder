@@ -160,7 +160,7 @@ file list them.
 
 | Template | Copy to | Placeholders |
 | --- | --- | --- |
-| [catalog-sync.yml](../assets/catalog-sync.yml) | `.github/workflows/catalog-sync.yml` | `<PLUGIN_DIR>`, `<CONFIG_PATH>` (relative to the plugin package), `<PLUGIN_PACKAGE>`, `<OWNER>`/`<REPO>`, the `APP_CLIENT_ID` variable and `APP_PRIVATE_KEY` secret |
+| [catalog-sync.yml](../assets/catalog-sync.yml) | `.github/workflows/catalog-sync.yml` | `<PLUGIN_DIR>`, `<CONFIG_PATH>` (relative to the plugin package), `<PLUGIN_PACKAGE>`, `<OWNER>`/`<REPO>`, `<APP_ID_SECRET>` (the variable holding the App's client id), `<APP_KEY_SECRET>` (the secret holding its private key) |
 | [pre-push.sh](../assets/pre-push.sh) | `.husky/pre-push` (or your hook runner's equivalent) | `<PLUGIN_PACKAGE>`, `<PLUGIN_DIR>`, `<CONFIG_PATH>` |
 
 - **Catalog Sync workflow.** Runs on the changesets release PR
@@ -171,10 +171,13 @@ file list them.
   changeset), build, commit through the GraphQL `createCommitOnBranch`
   mutation with an App token so the commit is signed, then write the
   `Catalog Sync` check run once, in an `always()` step, with its conclusion
-  already decided. The workflow branches on `evaluated`, not on the check's
+  already decided. The workflow branches on the JSON `evaluated` and `drift`
+  outputs (drift is any section with status `findings`), not on the check's
   exit: exit 1 means either a finding or a section that could not be
-  evaluated, and only an evaluated run is allowed to call anything drift or
-  run the sync. The check calls the CLI through `pnpm exec` so stdout is
+  evaluated, and only an evaluated run with drift runs the sync. A run that
+  repaired drift reports failure ("Catalog was out of date, synced"): the
+  drift was real at that ref, and a rerun once the sync commit is in the
+  branch goes green. The check calls the CLI through `pnpm exec` so stdout is
   exactly the JSON document. If you set `sync.commit.messagePath`, change
   `COMMIT_MESSAGE_PATH` in the commit step to match. The App needs
   `contents: write` on the repository; add your own runtime setup and test
