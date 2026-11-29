@@ -7,7 +7,7 @@ resource: ../../package/src/define-plugin.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:15:08Z
+  at: 2026-11-29T04:24:38Z
 sources:
   - id: define-plugin-ts
     resource: ../../package/src/define-plugin.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: a8e6cb959cd6ad42
+    body: bebfb592a7beffa4
 ---
 
 # LocalDirective
@@ -74,10 +74,13 @@ Further steps follow:
 - **Map fields keep the file.** For a field in `MAP_EXPORT_FIELDS` (every
   field whose runtime strategy is `mapChildWins` or `sectionMerge`), and
   unless the directive is `rewrite`, the result is merged with the file
-  through the runtime strategy function, the file as the local value: the
-  file wins per key, and a section's list keys are unioned. With
-  `strategy: "difference"` the named keys are removed from managed merged
-  with file, so a removed key does not come back from the file.
+  through the runtime strategy function, the file as the base and the result
+  on top: keys only the file holds are kept, the result wins on a key both
+  hold, and a section's list keys are unioned. `local` is the route for a
+  deliberate repo-specific value on a managed key. With
+  `strategy: "difference"` the named keys are removed from file merged with
+  managed, so a removed key does not come back from the file; with nothing
+  managed and nothing in the file the field stays absent.
 - **`preserve`** (`overrides` field only, applied last) copies back any
   entry from the existing file's `overrides` whose value string starts with
   `<proto>:` for a proto in the preserve list. It defaults to

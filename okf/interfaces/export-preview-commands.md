@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:15:08Z
+  at: 2026-11-29T04:24:38Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
@@ -19,7 +19,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: 73fd4d81a885a66e
+    body: 976195ce64c3c8df
 ---
 
 # export and preview commands
@@ -83,20 +83,21 @@ user's job, and `export` does not report it.[^local-merge-ts] Rules:
   `allowBuilds`, `peerDependencyRules`), are unchanged: the managed value
   replaces the file's.
 
-## Map fields keep the file's entries
+## Map fields keep the file-only keys
 
 For a field whose runtime strategy is `mapChildWins` or `sectionMerge`
 (`MAP_EXPORT_FIELDS`, derived from `FIELD_REGISTRY`), `export` merges the
-file's value through the same runtime strategy function install uses, with
-the file as the local value and the managed value as the base: for
-`mapChildWins`, `{ ...managed, ...file }`; for `sectionMerge`, list keys
-unioned and every other key `file ?? managed`.[^local-merge-ts] The file
-therefore wins on a key both hold, so a managed change to that key does not
-reach the file until its entry is removed or the field is set to `rewrite`.
-The `local` rules match the union fields: a bare value or `union` applies
-first and the file is merged onto it, `rewrite` returns the managed value,
-and `difference` removes the keys its `value` names (a list of key names,
-or a map whose keys are removed) from managed merged with file. `export`'s
+file's value through the runtime strategy function, with the file as the
+base and the managed value on top: for `mapChildWins`,
+`{ ...file, ...managed }`; for `sectionMerge`, list keys unioned and every
+other key `managed ?? file`.[^local-merge-ts] Keys only the file holds are
+kept, and the managed value wins on a key both hold, so a managed change
+(a catalog or `configDependencies` bump) is exported. A deliberate
+repo-specific value for a managed key goes in `local`. The `local` rules
+match the union fields: a bare value or `union` applies first and the
+file-only keys are kept under it, `rewrite` returns the managed value, and
+`difference` removes the keys its `value` names (a list of key names, or a
+map whose keys are removed) from file merged with managed. `export`'s
 own `patchedDependencies` step still lays this plugin's discovered patches,
 at their local paths, over the result.[^export-ts]
 

@@ -70,4 +70,43 @@ describe("runExport patch merge", () => {
 			expect(yaml).toContain("bar@1.0.0: patches/bar@1.0.0.patch");
 		}).pipe(provideNodeFs),
 	);
+
+	it.effect("an explicit plugin patch path beats the file's entry on a shared key", () =>
+		Effect.gen(function* () {
+			writeFileSync(
+				join(root, "examples", "savvy", "savvy.build.ts"),
+				'import { PnpmConfigPlugin } from "rolldown-pnpm-config";\nPnpmConfigPlugin({ name: "@example/savvy", catalogs: {}, patchedDependencies: { "bar@1.0.0": "manual/bar.patch" } });\n',
+				"utf8",
+			);
+			const result = yield* runExport({
+				configFile: join(root, "examples", "savvy", "savvy.build.ts"),
+				workspacePath: join(root, "pnpm-workspace.yaml"),
+				preview: false,
+			});
+			const yaml = readFileSync(result.path, "utf8");
+			expect(yaml).toContain("bar@1.0.0: manual/bar.patch");
+			expect(yaml).not.toContain("patches/bar@1.0.0.patch");
+			expect(yaml).toContain("foo@2.0.0: examples/rolldown/public/patches/foo@2.0.0.patch");
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("local.patchedDependencies merge upserts a key the file already holds", () =>
+		Effect.gen(function* () {
+			writeFileSync(
+				join(root, "examples", "savvy", "savvy.build.ts"),
+				'import { PnpmConfigPlugin } from "rolldown-pnpm-config";\nPnpmConfigPlugin({ name: "@example/savvy", catalogs: {}, patchedDependencies: { "left-pad@1.3.0": "manual/left-pad.patch" }, local: { patchedDependencies: { strategy: "merge", value: { "bar@1.0.0": "local/bar.patch" } } } });\n',
+				"utf8",
+			);
+			const result = yield* runExport({
+				configFile: join(root, "examples", "savvy", "savvy.build.ts"),
+				workspacePath: join(root, "pnpm-workspace.yaml"),
+				preview: false,
+			});
+			const yaml = readFileSync(result.path, "utf8");
+			expect(yaml).toContain("bar@1.0.0: local/bar.patch");
+			expect(yaml).not.toContain("patches/bar@1.0.0.patch");
+			expect(yaml).toContain("left-pad@1.3.0: manual/left-pad.patch");
+			expect(yaml).toContain("foo@2.0.0: examples/rolldown/public/patches/foo@2.0.0.patch");
+		}).pipe(provideNodeFs),
+	);
 });

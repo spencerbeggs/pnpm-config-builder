@@ -42,7 +42,7 @@ describe("buildPreviewViews", () => {
 		const managed = { packageExtensions: { foo: { dependencies: { x: "1" } } } };
 		const parsed = { packageExtensions: { bar: { dependencies: { y: "2" } } } };
 		const v = buildPreviewViews({ managed, parsed, manifest, rootName: "r" });
-		const text = plainText(v.full);
+		const text = plainText(v.changes);
 		expect(text).toContain("bar");
 		expect(text).toContain("foo");
 		expect(text).not.toMatch(/^- .*bar/m);

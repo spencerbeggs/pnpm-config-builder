@@ -77,10 +77,10 @@ install does. An entry the plugin stops managing therefore stays in the file.
 Map fields do the same (`packageExtensions`, `allowedDeprecatedVersions`,
 `updateConfig`, `catalog`, `patchedDependencies`, `configDependencies`,
 `nodeDownloadMirrors`, and the `audit` and `update` sections). `export`
-merges the file's map over the managed one with the install-time strategy,
-so the file's value wins on a key both hold: a managed change to such a key
-does not reach `pnpm-workspace.yaml` until the file's entry is removed or the
-field is set to `rewrite`. Section list keys (`audit.ignore`) are unioned.
+keeps every key only the file holds, but on a key both hold the managed value
+wins, so a managed change (a catalog or `configDependencies` bump) is written
+to `pnpm-workspace.yaml`. Section list keys (`audit.ignore`) are unioned. A
+repo that needs its own value for a managed key sets it under `local`.
 
 - Pruning those entries is the user's job. Point them out; do not delete
   them from `pnpm-workspace.yaml` by hand.

@@ -32,7 +32,7 @@ export function buildPreviewViews(input: {
 	rootName: string | undefined;
 }): PreviewViews {
 	const meta: DiffMeta = {
-		localKeys: new Set(input.local ? Object.keys(input.local) : []),
+		localKeys: new Set(Object.keys(input.local ?? {}).filter((k) => WORKSPACE_FIELDS.has(k))),
 		managedKeys: WORKSPACE_FIELDS,
 	};
 	const effective = effectiveManaged(input.managed, input.local, input.parsed, input.manifest, input.rootName);

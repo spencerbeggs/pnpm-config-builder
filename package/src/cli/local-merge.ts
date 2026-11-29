@@ -20,14 +20,16 @@ export const UNION_EXPORT_FIELDS: ReadonlySet<string> = new Set(
 		.map(([name]) => name),
 );
 
-/** The runtime map strategies `export` replays with the file as the local value. */
+/** The runtime map strategies `export` replays, the file as base and the managed value on top. */
 const MAP_STRATEGIES: Readonly<Record<string, Strategy>> = { mapChildWins, sectionMerge };
 
 /**
- * Map fields' install-time strategy functions, keyed by field: every
+ * Map fields' runtime strategy functions, keyed by field: every
  * `FIELD_REGISTRY` entry whose strategy is `mapChildWins` or `sectionMerge`.
- * `export` merges the file's value through the same function, as the local
- * value over the managed base, so export and install agree.
+ * `export` merges through the same function with the arguments the other way
+ * round: the file is the base and the managed value is laid on top, so a
+ * managed change to a key the file holds is exported (install, where the
+ * consumer's value wins, freezes such a key after the first export).
  */
 const MAP_EXPORT_STRATEGIES: ReadonlyMap<string, Strategy> = new Map(
 	Object.entries(FIELD_REGISTRY).flatMap(([name, p]) => {
@@ -38,8 +40,9 @@ const MAP_EXPORT_STRATEGIES: ReadonlyMap<string, Strategy> = new Map(
 
 /**
  * Map fields (`mapChildWins` and `sectionMerge` in `FIELD_REGISTRY`) whose
- * existing file entries `export` keeps, the file winning per key as at
- * install. `local: { strategy: "rewrite" }` opts a field back into overwrite.
+ * file-only keys `export` keeps; on a key both hold the managed value wins.
+ * A deliberate consumer value goes in `local`; `local: { strategy: "rewrite" }`
+ * opts a field back into overwrite.
  *
  * @internal
  */
@@ -47,9 +50,14 @@ export const MAP_EXPORT_FIELDS: ReadonlySet<string> = new Set(MAP_EXPORT_STRATEG
 
 const isMap = (v: unknown): v is Record<string, unknown> => Predicate.isObject(v) && !Array.isArray(v);
 
-/** `map` without the keys `names` lists: an array of key names, or a map whose keys are removed. */
-function withoutKeys(map: unknown, names: unknown): Record<string, unknown> {
-	const out: Record<string, unknown> = isMap(map) ? { ...map } : {};
+/**
+ * `map` without the keys `names` lists: an array of key names, or a map whose
+ * keys are removed. A non-map input (nothing managed, nothing in the file)
+ * stays absent rather than becoming an empty map.
+ */
+function withoutKeys(map: unknown, names: unknown): Record<string, unknown> | undefined {
+	if (!isMap(map)) return undefined;
+	const out: Record<string, unknown> = { ...map };
 	const keys = Array.isArray(names) ? names.map(String) : isMap(names) ? Object.keys(names) : [];
 	for (const k of keys) delete out[k];
 	return out;
@@ -132,14 +140,15 @@ export function applyLocalDirective(managed: unknown, raw: unknown, parsed: unkn
 		}
 	}
 
-	// 1c. map fields keep the file's entries through the runtime strategy, the file
-	// as the local value. A difference removes keys from (managed merged with file),
-	// so a removed key does not reappear from the file.
+	// 1c. map fields keep the file-only keys through the runtime strategy, the file
+	// as base and the managed value on top, so the managed value wins on a shared
+	// key. A difference removes keys from (file merged with managed), so a removed
+	// key does not reappear from the file.
 	const mapStrategy = MAP_EXPORT_STRATEGIES.get(field);
 	if (mapStrategy !== undefined && directive.strategy !== "rewrite") {
 		const mergeFile = (value: unknown): unknown =>
 			isMap(parsed) && (value === undefined || isMap(value))
-				? mapStrategy(value, parsed, { rootName: undefined }).merged
+				? mapStrategy(parsed, value, { rootName: undefined }).merged
 				: value;
 		if (directive.strategy === "difference" && directive.value !== undefined) {
 			result = withoutKeys(mergeFile(managed), directive.value);

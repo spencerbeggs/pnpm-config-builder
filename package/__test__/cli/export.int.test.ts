@@ -198,10 +198,39 @@ export const plugin = PnpmConfigPlugin({
 			const workspacePath = join(dir, "pnpm-workspace.yaml");
 			writeFileSync(workspacePath, "packages:\n  - pkg/*\nallowedDeprecatedVersions:\n  hand: '2'\n", "utf8");
 			const preview = yield* runExport({ configFile, workspacePath, preview: true, full: true });
-			expect(plainText(preview.diff)).toContain("hand");
+			const diff = plainText(preview.diff);
+			expect(diff).toContain("hand");
+			expect(diff).not.toMatch(/^- .*hand/m);
 			yield* runExport({ configFile, workspacePath, preview: false });
 			const out = parseWorkspace(readFileSync(workspacePath, "utf8"));
 			expect(out.allowedDeprecatedVersions).toEqual({ managed: "1", hand: "2" });
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("exports a managed bump of a map key the file already holds (Ruling 17)", () =>
+		Effect.gen(function* () {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-map-bump-"));
+			const configFile = join(dir, "savvy.build.ts");
+			writeFileSync(
+				configFile,
+				`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { silk: { packages: { typescript: "^5.9.0" } } },
+ configDependencies: { "@acme/pnpm-config": "2.0.0" },
+});
+`,
+				"utf8",
+			);
+			const workspacePath = join(dir, "pnpm-workspace.yaml");
+			writeFileSync(
+				workspacePath,
+				"packages:\n  - pkg/*\nconfigDependencies:\n  '@acme/pnpm-config': 1.0.0\n  '@other/cfg': 3.0.0\n",
+				"utf8",
+			);
+			yield* runExport({ configFile, workspacePath, preview: false });
+			const out = parseWorkspace(readFileSync(workspacePath, "utf8"));
+			expect(out.configDependencies).toEqual({ "@acme/pnpm-config": "2.0.0", "@other/cfg": "3.0.0" });
 		}).pipe(provideNodeFs),
 	);
 

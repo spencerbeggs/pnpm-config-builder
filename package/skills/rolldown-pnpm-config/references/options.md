@@ -142,11 +142,13 @@ the rest, enforcement has no effect.
 Fields whose strategy is `arrayUnion` or `arrayRecordUnion` also keep the
 existing `pnpm-workspace.yaml` entries on export, as install does, unless the
 directive is `rewrite`. Fields whose strategy is `mapChildWins` or
-`sectionMerge` keep them too, merged by the same runtime strategy with the
-file as the local value: the file wins on a key both hold, and a section's
-list keys are unioned. A bare value or a `union` directive applies first, and
-the file's entries are merged onto the result. A directive is recognized only when its keys are a
-non-empty subset of `value`, `strategy`, `preserve`.
+`sectionMerge` keep the keys only the file holds; on a key both hold the
+managed value wins, so a managed change is exported. A section's list keys
+are unioned, and its other keys are `managed ?? file`. A bare value or a
+`union` directive applies first, and the file-only keys are kept under the
+result. A deliberate repo-specific value for a managed key goes in `local`.
+A directive is recognized only when its keys are a non-empty subset of
+`value`, `strategy`, `preserve`.
 
 ## Specially shaped settings
 
