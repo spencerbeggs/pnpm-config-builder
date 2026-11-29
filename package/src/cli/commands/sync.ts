@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import type { Block, Document } from "@effected/cli-kit";
+import type { Document } from "@effected/cli-kit";
 import { CliDoc, CliExit, CliFormat, CliMessage, Doc, Fmt } from "@effected/cli-kit";
 import { AtomicFile } from "@effected/files";
 import { PnpmWorkspaceFile } from "@effected/pnpm";
@@ -138,10 +138,11 @@ function readRunningList(file: string) {
 function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: string, moves: readonly CatalogMove[]) {
 	return Effect.gen(function* () {
 		const path = yield* Path.Path;
-		yield* writeFile(
-			path.join(rootDir, sync.changesetPath),
-			renderChangeset(pluginName, sync.bump, moves, sync.catalog),
+		const file = path.join(rootDir, sync.changesetPath);
+		const content = yield* Effect.fromResult(renderChangeset(pluginName, sync.bump, moves, sync.catalog)).pipe(
+			Effect.mapError((error) => new UpgradeError({ message: `Cannot render ${file}: ${error.message}` })),
 		);
+		yield* writeFile(file, content);
 		yield* writeFile(path.join(rootDir, sync.messagePath), renderCommitMessage(sync.commitScope, moves));
 	});
 }
@@ -687,22 +688,22 @@ function moveLine(move: CatalogMove, note = ""): string {
 export function syncWriteDoc(result: SyncWriteResult): Document {
 	if (!result.wrote) return [Doc.line("The sync catalog is current; nothing written.")];
 	const rippled = new Set(result.ripples.map((r) => `${r.catalog}\0${r.pkg}`));
-	const blocks: Block[] = [];
-	if (result.moves.length > 0) {
-		blocks.push(Doc.line(`Synced ${Fmt.plural(result.moves.length, "catalog entry", "catalog entries")}:`));
-		blocks.push(
-			Doc.lines(
-				result.moves.map((m) => moveLine(m, rippled.has(`${m.catalog}\0${m.pkg}`) ? "  (ripple)" : "")),
-				{ wrap: false },
-			),
-		);
-	} else if (result.listWritten) {
-		blocks.push(Doc.line("The catalog was current; rewrote the stale running list."));
-	} else {
-		blocks.push(Doc.line("The catalog was current; the running list was left as it was."));
-	}
-	if (result.floors > 0) blocks.push(Doc.line(`Updated ${Fmt.plural(result.floors, "breaking-floor changeset")}.`));
-	return blocks;
+	return Doc.concat(
+		result.moves.length > 0
+			? [
+					Doc.line(`Synced ${Fmt.plural(result.moves.length, "catalog entry", "catalog entries")}:`),
+					Doc.lines(
+						result.moves.map((m) => moveLine(m, rippled.has(`${m.catalog}\0${m.pkg}`) ? "  (ripple)" : "")),
+						{ wrap: false },
+					),
+				]
+			: Doc.line(
+					result.listWritten
+						? "The catalog was current; rewrote the stale running list."
+						: "The catalog was current; the running list was left as it was.",
+				),
+		result.floors > 0 && Doc.line(`Updated ${Fmt.plural(result.floors, "breaking-floor changeset")}.`),
+	);
 }
 
 /**
@@ -843,11 +844,7 @@ export const syncCommand = Command.make(
 				}
 				const doc = result.success;
 				// The gate report is the product: stdout, in every outcome, exit by `CliExit`.
-				yield* CliFormat.print(
-					format === "json" ? "json" : "auto",
-					{ doc: () => syncCheckView(doc), json: () => doc },
-					ONE_LINE,
-				);
+				yield* CliFormat.print(format, { doc: () => syncCheckView(doc), json: () => doc }, ONE_LINE);
 				return yield* CliExit.set(syncCheckExit(doc));
 			}
 			const resolver = yield* RegistryResolver;

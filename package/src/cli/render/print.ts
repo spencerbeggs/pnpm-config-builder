@@ -31,11 +31,14 @@ export function printView(
 	options: { readonly legend?: Block; readonly heading?: string } = {},
 ): Effect.Effect<void, never, CliTheme | Audience | TerminalEnv | CliLinks> {
 	return Effect.gen(function* () {
-		const doc: Block[] = [];
-		if (options.heading !== undefined) doc.push(Doc.line(options.heading), Doc.line(""));
-		if (options.legend !== undefined && (yield* coloured)) doc.push(options.legend, Doc.line(""));
-		// Rows stay whole at any width; the heading above is prose and may wrap.
-		doc.push(Doc.lines(view.lines, { wrap: false }));
-		yield* Doc.print(doc);
+		const legend = options.legend !== undefined && (yield* coloured) ? options.legend : undefined;
+		yield* Doc.print(
+			Doc.concat(
+				options.heading !== undefined && [Doc.line(options.heading), Doc.line("")],
+				legend !== undefined && [legend, Doc.line("")],
+				// Rows stay whole at any width; the heading above is prose and may wrap.
+				Doc.lines(view.lines, { wrap: false }),
+			),
+		);
 	});
 }

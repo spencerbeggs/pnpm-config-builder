@@ -1,12 +1,13 @@
-import type { Block, Document } from "@effected/cli-kit";
+import type { Document } from "@effected/cli-kit";
 import { Doc, Status } from "@effected/cli-kit";
 
 function statusDoc(status: "failure" | "warning", message: string): Document {
 	const [first = "", ...rest] = message.split("\n");
-	const blocks: Block[] = [Doc.line([Doc.status(Status.core, status), " ", first])];
-	// Verbatim: the detail lines (a package list, an indented message) never wrap.
-	if (rest.length > 0) blocks.push(Doc.verbatim(rest.join("\n")));
-	return blocks;
+	return Doc.concat(
+		Doc.line([Doc.status(Status.core, status), " ", first]),
+		// Verbatim: the detail lines (a package list, an indented message) never wrap.
+		rest.length > 0 && Doc.verbatim(rest.join("\n")),
+	);
 }
 
 /**

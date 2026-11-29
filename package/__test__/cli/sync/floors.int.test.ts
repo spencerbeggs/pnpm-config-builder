@@ -30,6 +30,21 @@ describe("breaking floors", () => {
 				expect(raised[0]?.required).toBe("minor");
 				expect(edits.map((e) => e.path)).toEqual([".changeset/breaking-floor-x-b.md"]);
 				expect(edits[0]?.content).toContain('"@x/b": minor');
+				// The exact text the pre-ChangesetFile template wrote: the render must stay byte-identical.
+				expect(edits[0]?.content).toBe(
+					[
+						"---",
+						'"@x/b": minor',
+						"---",
+						"",
+						"## Breaking Changes",
+						"",
+						"- Requires `@x/a` 0.24.0 (`peerDependencies`: `^0.24.0`), a breaking release from 0.23.1. A consumer still on 0.23.1 cannot install this version beside it, so this release leaves its own version line too.",
+						"",
+						"To upgrade, move `@x/a` to 0.24.0 in the same install as this release.",
+						"",
+					].join("\n"),
+				);
 				expect(describeFloorEdits(raised, edits)).toContain("@x/b");
 			}),
 		).pipe(Effect.provide(platform)),
