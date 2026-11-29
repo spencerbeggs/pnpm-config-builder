@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { PluginConfig, SyncConfig } from "../../src/define-plugin.js";
 import type { ManagedField } from "../../src/registry.js";
 import { FIELD_REGISTRY, MANAGED_FIELDS } from "../../src/registry.js";
+import { STRATEGY_TABLE } from "../../src/runtime/strategies/table.js";
 import { relativeLinks } from "./utils/skill-markdown.js";
 
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -76,6 +77,16 @@ describe("skill options reference", () => {
 			expect(rows.get(field), `table row for ${field}`).toEqual(FIELD_REGISTRY[field]);
 		}
 		expect(rows.size).toBe(MANAGED_FIELDS.length);
+	});
+
+	it("lists every runtime strategy in the Strategies table", () => {
+		const section = text.split(/^## Strategies$/m)[1]?.split(/^## /m)[0] ?? "";
+		const names = new Set<string>();
+		for (const line of section.split("\n")) {
+			const match = /^\|\s*`([A-Za-z]+)`\s*\|/.exec(line);
+			if (match) names.add(match[1] ?? "");
+		}
+		for (const name of Object.keys(STRATEGY_TABLE)) expect(names.has(name), `strategy ${name}`).toBe(true);
 	});
 
 	it("names every non-managed top-level key", () => {
