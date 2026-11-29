@@ -29,18 +29,24 @@ export interface LocalDirective<T> {
 }
 
 /**
- * The `sync` block: how `rolldown-pnpm-config sync` keeps a consuming
- * workspace's members in step with one catalog. Read statically by the CLI;
- * the build and the shipped pnpmfile ignore it.
+ * The `sync` block: how `rolldown-pnpm-config sync` keeps one of the plugin's
+ * own catalogs in step with the workspace packages it ships beside (the
+ * members), moving each member's catalog entry to the version that member's
+ * next release will publish. Read statically by the CLI; the build and the
+ * shipped pnpmfile ignore it.
  *
  * @public
  */
 export interface SyncConfig {
-	/** The catalog the members' dependencies are synced to. */
+	/** The catalog that names the members; sync moves its entries to the members' next release versions. */
 	readonly catalog: string;
 	/** Which workspace packages are synced. */
 	readonly members: {
-		/** Glob over package names selecting the members, e.g. `"@effected/*"`. */
+		/**
+		 * Glob over package names selecting the members, e.g. `"@effected/*"`.
+		 * Must be non-empty and match at least one workspace package, or the
+		 * membership check fails rather than passing on an empty set.
+		 */
 		readonly scope: string;
 		/**
 		 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not

@@ -36,7 +36,7 @@ nothing moved); write the commit message to `sync.commit.messagePath`.
 | --- | --- |
 | 0 | every section ok, or the write succeeded |
 | 1 | a finding, a section that could not be evaluated, or a failed write (membership, release plan, upgrade, workspace) |
-| 64 | usage: `--check --local`, or no or an invalid `sync` block |
+| 64 | usage: `--check --local`; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block |
 
 Exit 1 does not mean drift. Read the report or the JSON before acting.
 
@@ -65,12 +65,17 @@ stdout. The document, wrapped here:
 - A config that cannot be found, read or decoded prints
   `{"command":"sync","mode":"check","evaluated":false,"sections":[],"error":{"kind":"...","message":"..."}}`
   (`mode` is `"check"` or `"local"`). `kind` is the failure's tag, such as
-  `SyncConfigError` (no or an invalid `sync` block, exit 64) or
+  `SyncConfigError` (a config that does not parse, has no
+  `PnpmConfigPlugin(...)` call, or has no or an invalid `sync` block; exit 64) or
   `UpgradeError` (the config file cannot be read, exit 1).
 - Plain `sync --format json` prints
   `{"command":"sync","mode":"write","moves":[...],"ripples":[...],"membership":{...},"wrote":true,"listWritten":true}`.
-  Branch on the presence of `error`: with `error` the run failed and wrote
-  nothing; `wrote: false` without `error` means the catalog was already
+  Branch on the presence of `error` first. With `error` the run failed, and
+  `wrote` and `listWritten` are always `false`: they say the running list and
+  commit message were not written, not that nothing was. A run that fails
+  after its floors step or its upgrade may already have written
+  breaking-floor changesets or the config; check `git status` before
+  rerunning. `wrote: false` without `error` means the catalog was already
   current and nothing needed writing.
 
 The text view prints only failing sections: a heading, the rows, then the
@@ -97,8 +102,9 @@ Error kinds you will meet: `resolution` (a registry lookup failed: network,
 auth, or a package that does not exist), `catalog` (`sync.catalog` names a
 catalog the config does not declare), `changeset` (a pending changeset will
 not parse), `peer-strategy`, `ReleasePlanError`, `SyncWorkspaceError` (no
-`pnpm-workspace.yaml`, a bad glob, or no publishable member while the catalog
-names some: check `publishConfig.access`), `LocalGateError` (the built
+`pnpm-workspace.yaml`, a bad glob, a `members.scope` that matches no workspace
+package (a typo), or no publishable member while the catalog names some:
+check `publishConfig.access`), `LocalGateError` (the built
 pnpmfile cannot be evaluated), `UpgradeError` (the running list or the config
 cannot be read, in `running-list` or `ripples`). Any other kind in `export`
 (a `PlatformError`, a YAML parse failure) means `pnpm-workspace.yaml` or the

@@ -69,6 +69,21 @@ describe("publishableMembers", () => {
 		}),
 	);
 
+	it.effect("fails SyncWorkspaceError naming the scope when it matches no workspace package", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(publishableMembers(ROOT, sync({ scope: "@amce/*" }), "@x/plugin"));
+			expect(error._tag).toBe("SyncWorkspaceError");
+			expect(error.message).toContain("@amce/*");
+			expect(error.message).toContain("matches no workspace package");
+		}),
+	);
+
+	it.effect("accepts a scope that matches only non-publishable packages", () =>
+		Effect.gen(function* () {
+			expect(yield* publishableMembers(ROOT, sync({ scope: "@x/priv" }), "@x/plugin")).toEqual([]);
+		}),
+	);
+
 	it.effect("fails SyncWorkspaceError when pnpm-workspace.yaml is absent", () =>
 		Effect.gen(function* () {
 			const dir = mkdtempSync(join(tmpdir(), "membership-empty-"));
@@ -131,6 +146,18 @@ describe("checkMembership", () => {
 				expect(error._tag).toBe("SyncWorkspaceError");
 				expect(error.message).toContain("no publishable package");
 				expect(error.message).toContain("publishConfig.access");
+			}),
+		),
+	);
+
+	it.effect("fails SyncWorkspaceError when the scope is a typo, even with nothing missing", () =>
+		run(
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(
+					checkMembership(configWith('"@x/a": "^1.0.0"'), ROOT, sync({ scope: "@amce/*" })),
+				);
+				expect(error._tag).toBe("SyncWorkspaceError");
+				expect(error.message).toContain("@amce/*");
 			}),
 		),
 	);

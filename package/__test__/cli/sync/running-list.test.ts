@@ -87,6 +87,12 @@ describe("parseChangeset", () => {
 		expect(moves[0]).toEqual(move("@effected/bundler", "^0.7.5", "^0.7.6", "^0.7.0"));
 		expect(moves[15]).toEqual(move("@effected/templates", "^0.20.0", "^0.20.1", "^0.20.0"));
 	});
+
+	it("parses a list checked out with CRLF line endings", () => {
+		const moves = [move("@x/a", "^0.1.0", "^0.2.0", "^0.2.0"), move("@x/b", "^1.0.0", "^1.1.0")];
+		const crlf = renderChangeset("p", "patch", moves, "effected").replaceAll("\n", "\r\n");
+		expect(parseChangeset(crlf)).toEqual(moves);
+	});
 });
 
 describe("mergeMoves", () => {

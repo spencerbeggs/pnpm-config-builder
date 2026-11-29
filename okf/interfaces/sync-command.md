@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/sync.ts
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-29T04:01:28Z
 sources:
   - id: sync-ts
     resource: ../../package/src/cli/commands/sync.ts
@@ -25,7 +25,7 @@ tags:
   - config
 x-okfit-integrity:
   generated:
-    body: 05b1e3bb21199545
+    body: 4944def8c9185c71
 ---
 
 # sync command
@@ -55,7 +55,8 @@ Membership is the publishable workspace packages (`publishConfig.access`
 is `"public"`, never the `private` flag) matching `members.scope`, less
 `members.exclude` and the plugin's own package, that the sync catalog does
 not carry. A `sync.catalog` the config does not declare is an error, not an
-empty set.
+empty set, and so is a `members.scope` that matches no workspace package
+(`SyncWorkspaceError`, exit 1).
 
 `--local` skips the sync catalog and its `:peers` twin by default:
 the workflow's sync commits only the config literal and the changesets and
@@ -85,7 +86,10 @@ error:
   `sections: []` and an `error: { kind, message }` object.
 - Write mode prints `moves`, `ripples`, `membership`, `wrote` and
   `listWritten`; `wrote: false` without `error` means the catalog was already
-  current.
+  current. A failed write prints `error` with `wrote: false` and
+  `listWritten: false`, which say only that the running list and commit
+  message were not written: a run that fails after its floors step or its
+  upgrade may already have written breaking-floor changesets or the config.
 
 ## Exit codes
 
@@ -95,7 +99,7 @@ No new code: `sync` uses the table in [CLI output](cli-output.md).[^exit-codes-t
 | --- | --- |
 | `0` | every section ok, or the write succeeded |
 | `1` | a finding, a section that could not be evaluated, or a failed write (membership, release plan, upgrade, workspace) |
-| `64` | `--check` with `--local`, or no or an invalid `sync` block (`SyncUsageError`, `SyncConfigError`) |
+| `64` | `--check` with `--local`; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block, an empty `members.scope` included (`SyncUsageError`, `SyncConfigError`) |
 
 Exit `1` does not mean drift; read the report or the JSON first.
 

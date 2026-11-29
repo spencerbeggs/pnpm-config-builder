@@ -117,7 +117,7 @@ const MOVE_LINE = /^- `([^`]+)` (.+?) -> (.+?)(?: \(peer (.+)\))?$/;
 export function parseChangeset(text: string): CatalogMove[] {
 	const moves: CatalogMove[] = [];
 	let catalog: string | undefined;
-	for (const line of text.split("\n")) {
+	for (const line of text.split(/\r?\n/)) {
 		const section = SECTION.exec(line);
 		if (section !== null) {
 			catalog = section[1];

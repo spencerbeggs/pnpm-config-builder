@@ -11,7 +11,7 @@ import { RegistryResolver } from "../resolve.js";
 import { applyEdits } from "../rewrite.js";
 import { renderCommitMessage } from "../sync/commit-message.js";
 import type { ResolvedSync } from "../sync/config.js";
-import { SyncConfigError, resolveSyncConfig } from "../sync/config.js";
+import { SyncConfigError, resolveEvaluatedSync } from "../sync/config.js";
 import { applyFloorEdits, describeFloorEdits, planFloorEdits } from "../sync/floors.js";
 import { exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
 import type { MembershipResult, SyncWorkspaceError } from "../sync/membership.js";
@@ -101,11 +101,11 @@ export interface SyncWriteResult {
 function readSyncConfig(configFile: string) {
 	return Effect.gen(function* () {
 		const { source } = yield* readCatalogSource(configFile);
-		const { config } = yield* Effect.try({
+		const evaluated = yield* Effect.try({
 			try: () => evaluatePluginConfig(source, configFile),
 			catch: (error) => new SyncConfigError({ message: `cannot evaluate ${configFile}: ${Fmt.errorText(error)}` }),
 		});
-		return yield* resolveSyncConfig(config ?? {});
+		return yield* resolveEvaluatedSync(evaluated, configFile);
 	});
 }
 
@@ -156,8 +156,9 @@ function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: st
  *    member is missing would report success for an incomplete catalog.
  * 2. Floors, when `sync.floors` is on, before the plan is read: a raised
  *    package releases at a new minor, and the catalog must name that version.
- * 3. The release plan, read before anything is rewritten, so a plan that
- *    cannot be read fails the run with nothing changed.
+ * 3. The release plan, read before the config is rewritten, so a plan that
+ *    cannot be read fails the run with the config, the running list and the
+ *    commit message unchanged (step 2 may already have written floors).
  * 4. A snapshot of the config, which decides whether the catalog moved: the
  *    file cannot disagree with itself.
  * 5. The upgrade (`--yes`), scoped to the sync catalog.
@@ -609,7 +610,17 @@ export function syncWriteDoc(result: SyncWriteResult): Document {
 	return blocks;
 }
 
-/** The `--format json` document of a write-mode run. @internal */
+/**
+ * The `--format json` document of a write-mode run.
+ *
+ * @remarks
+ * On failure `wrote` and `listWritten` are `false` and make no claim about
+ * what the run wrote before it failed: a run that failed after its floors
+ * step or its upgrade may already have written floor changesets or the
+ * config. The documents say so; tracking each write is not worth the state.
+ *
+ * @internal
+ */
 export function syncWriteJson(result: Result.Result<SyncWriteResult, SyncFailure>): Record<string, unknown> {
 	if (Result.isFailure(result)) {
 		const { _tag, message } = result.failure;

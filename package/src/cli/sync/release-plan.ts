@@ -1,6 +1,9 @@
 import { ReleasePlan } from "@effected/changesets";
+import type { Document } from "@effected/cli-kit";
+import { CliDoc } from "@effected/cli-kit";
 import { WorkspaceDiscovery, WorkspaceRoot } from "@effected/workspaces";
 import { Data, Effect, Layer } from "effect";
+import { failureDoc } from "../render/report.js";
 
 /**
  * Package name to the version changesets would release it at. `type: "none"`
@@ -16,7 +19,12 @@ export type ReleasePlanMap = ReadonlyMap<string, string>;
  *
  * @internal
  */
-export class ReleasePlanError extends Data.TaggedError("ReleasePlanError")<{ readonly message: string }> {}
+export class ReleasePlanError extends Data.TaggedError("ReleasePlanError")<{ readonly message: string }> {
+	/** The failure report `CliRuntime.main` prints: the message, without the class name. */
+	[CliDoc](): Document {
+		return failureDoc(this.message);
+	}
+}
 
 /**
  * Workspace discovery rooted at `rootDir`, for the release-plan reads. Needs

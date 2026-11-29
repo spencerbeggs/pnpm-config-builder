@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { resolveSyncConfig } from "../../../src/cli/sync/config.js";
+import { EXIT_CODES } from "../../../src/cli/exit-codes.js";
+import { resolveEvaluatedSync, resolveSyncConfig } from "../../../src/cli/sync/config.js";
 import { freeze } from "../../../src/plugin/freeze.js";
 
 const minimal = { sync: { catalog: "effected", members: { scope: "@effected/*" } } };
@@ -77,6 +78,15 @@ describe("resolveSyncConfig", () => {
 		}),
 	);
 
+	it.effect("rejects an empty members.scope as a usage error (exit 64)", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(resolveSyncConfig({ sync: { catalog: "effected", members: { scope: "" } } }));
+			expect(error._tag).toBe("SyncConfigError");
+			expect(error.message).toContain("scope");
+			expect(EXIT_CODES[error._tag]).toBe(64);
+		}),
+	);
+
 	it.effect("rejects an unknown bump value, naming the field", () =>
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(resolveSyncConfig({ sync: { ...minimal.sync, changeset: { bump: "major" } } }));
@@ -88,6 +98,32 @@ describe("resolveSyncConfig", () => {
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(resolveSyncConfig({ sync: { ...minimal.sync, flors: true } }));
 			expect(error.message).toContain("flors");
+		}),
+	);
+});
+
+describe("resolveEvaluatedSync", () => {
+	it.effect("names a file with no PnpmConfigPlugin call instead of a missing sync block", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(resolveEvaluatedSync({ config: null, errors: [] }, "/r/config.ts"));
+			expect(error._tag).toBe("SyncConfigError");
+			expect(error.message).toContain("no PnpmConfigPlugin(...) call found in /r/config.ts");
+			expect(EXIT_CODES[error._tag]).toBe(64);
+		}),
+	);
+
+	it.effect("names a parse failure with its errors", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(resolveEvaluatedSync({ config: null, errors: ["Unexpected token"] }, "/r/c.ts"));
+			expect(error.message).toContain("cannot parse /r/c.ts");
+			expect(error.message).toContain("Unexpected token");
+		}),
+	);
+
+	it.effect("decodes the sync block of an evaluated config", () =>
+		Effect.gen(function* () {
+			const resolved = yield* resolveEvaluatedSync({ config: minimal, errors: [] }, "/r/c.ts");
+			expect(resolved.catalog).toBe("effected");
 		}),
 	);
 });

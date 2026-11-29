@@ -16,7 +16,7 @@ manage fails the build.
 | --- | --- | --- |
 | `name` | `string`, required | Identifier for the config dependency; tags runtime warnings as `[name]`. Conventionally the package's npm name. Never written to `pnpm-workspace.yaml` |
 | `catalogs` | `Record<string, CatalogDeclaration>`, required | The catalogs served to consumers, keyed by catalog name. Keep the literal inline |
-| `sync` | `SyncConfig` | Settings for `rolldown-pnpm-config sync`. CLI-only: never reaches `base` or the pnpmfile |
+| `sync` | `SyncConfig` | Settings for `rolldown-pnpm-config sync`, which moves one catalog's entries for the workspace's own packages to their next release versions. CLI-only: never reaches `base` or the pnpmfile |
 | `local` | object | Export-only overrides for `pnpm:export`. Ignored by the build and the pnpmfile |
 | `overridesFromCatalogs` | directive or array | Derive `overrides` from a catalog. Build-time only; `local` does not accept it |
 
@@ -43,8 +43,11 @@ unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
 ### `sync`
 
 Unknown keys are rejected, and `sync` with no block is a usage error (exit 64)
-when the CLI needs it. `members.scope` and `members.exclude` match package
-names. `members.packages` matches workspace-relative paths. A member counts when
+when the CLI needs it. `sync.catalog` names the catalog that lists the
+members; `sync` moves its entries to the members' next release versions.
+`members.scope` and `members.exclude` match package names; an empty
+`members.scope` is a usage error (exit 64), and one that matches no workspace
+package fails membership as a `SyncWorkspaceError`. `members.packages` matches workspace-relative paths. A member counts when
 its `publishConfig.access` is `"public"`; the plugin package is always
 excluded.
 

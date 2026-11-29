@@ -1,4 +1,7 @@
+import type { Document } from "@effected/cli-kit";
+import { CliDoc } from "@effected/cli-kit";
 import { Data, Effect, Schema } from "effect";
+import { failureDoc } from "../render/report.js";
 
 /**
  * Typed failure raised when the `sync` block is absent or malformed. A usage
@@ -6,7 +9,12 @@ import { Data, Effect, Schema } from "effect";
  *
  * @internal
  */
-export class SyncConfigError extends Data.TaggedError("SyncConfigError")<{ readonly message: string }> {}
+export class SyncConfigError extends Data.TaggedError("SyncConfigError")<{ readonly message: string }> {
+	/** The failure report `CliRuntime.main` prints: the message, without the class name. */
+	[CliDoc](): Document {
+		return failureDoc(this.message);
+	}
+}
 
 /**
  * The `sync` block with every default applied.
@@ -32,7 +40,7 @@ const Names = Schema.Array(Schema.String);
 const SyncSchema = Schema.Struct({
 	catalog: Schema.String,
 	members: Schema.Struct({
-		scope: Schema.String,
+		scope: Schema.NonEmptyString,
 		packages: Schema.optionalKey(Names),
 		exclude: Schema.optionalKey(Names),
 	}),
@@ -86,4 +94,26 @@ export function resolveSyncConfig(config: Record<string, unknown>): Effect.Effec
 			}),
 		),
 	);
+}
+
+/**
+ * Decode the `sync` block from what `evaluatePluginConfig` read out of
+ * `configFile`, naming the real problem when there is no config to read: a
+ * file that does not parse, or one with no `PnpmConfigPlugin(...)` call, is not
+ * a config with a missing `sync` block. Each is a usage error (exit 64).
+ *
+ * @internal
+ */
+export function resolveEvaluatedSync(
+	evaluated: { readonly config: Record<string, unknown> | null; readonly errors: readonly string[] },
+	configFile: string,
+): Effect.Effect<ResolvedSync, SyncConfigError> {
+	if (evaluated.config === null) {
+		const message =
+			evaluated.errors.length > 0
+				? `cannot parse ${configFile}:\n${evaluated.errors.map((e) => `  ${e}`).join("\n")}`
+				: `no PnpmConfigPlugin(...) call found in ${configFile}: sync reads its \`sync\` block from that call's config`;
+		return Effect.fail(new SyncConfigError({ message }));
+	}
+	return resolveSyncConfig(evaluated.config);
 }

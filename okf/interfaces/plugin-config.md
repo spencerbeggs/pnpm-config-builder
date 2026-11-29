@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-29T04:01:28Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 9285626f86dedca4
+    body: 92b92b159eba43e1
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -114,9 +114,12 @@ skipped for these three.[^drift-guard-test]
 settings of the [sync command](sync-command.md):[^define-plugin]
 
 - `catalog: string` — the catalog `sync` owns; it must be declared in
-  `catalogs`.
-- `members.scope: string` — a glob over package **names** (for example
-  `"@effected/*"`) selecting the members a catalog must carry.
+  `catalogs`. `sync` moves its entries for the members to the versions the
+  members' next release will publish.
+- `members.scope: string` — a non-empty glob over package **names** (for
+  example `"@effected/*"`) selecting the members a catalog must carry. An
+  empty scope is a usage error; a scope that matches no workspace package
+  fails membership (`SyncWorkspaceError`) instead of passing on an empty set.
 - `members.packages?: string[]` — globs over workspace-relative package
   **paths** (for example `"packages/*"`), not names, narrowing which
   workspace packages are discovered; omitted, every workspace package in the
@@ -137,8 +140,9 @@ settings of the [sync command](sync-command.md):[^define-plugin]
   `pnpm-workspace.yaml` (default every served catalog except the sync
   catalog and its `:peers` twin).
 
-Unknown keys are rejected, and a config with no `sync` block fails the
-command as a usage error.
+Unknown keys are rejected, and a config with no `sync` block, or one the
+CLI cannot read a `PnpmConfigPlugin(...)` call from, fails the command as a
+usage error.
 
 ## What is not part of the promise
 

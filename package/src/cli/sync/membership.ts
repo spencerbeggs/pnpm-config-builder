@@ -1,11 +1,14 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { Document } from "@effected/cli-kit";
+import { CliDoc } from "@effected/cli-kit";
 import { GlobPattern } from "@effected/glob";
 import { Walker } from "@effected/walker";
 import { getWorkspacePackagesSync } from "@effected/workspaces";
 import { nodeSyncOps } from "@effected/workspaces/node-sync";
 import { Data, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
 import { readCatalogSource } from "../commands/upgrade.js";
+import { failureDoc } from "../render/report.js";
 import type { ResolvedSync } from "./config.js";
 
 /**
@@ -14,7 +17,12 @@ import type { ResolvedSync } from "./config.js";
  *
  * @internal
  */
-export class SyncWorkspaceError extends Data.TaggedError("SyncWorkspaceError")<{ readonly message: string }> {}
+export class SyncWorkspaceError extends Data.TaggedError("SyncWorkspaceError")<{ readonly message: string }> {
+	/** The failure report `CliRuntime.main` prints: the message, without the class name. */
+	[CliDoc](): Document {
+		return failureDoc(this.message);
+	}
+}
 
 /**
  * The outcome of comparing the workspace's publishable members with the sync
@@ -75,7 +83,8 @@ function compile(source: string): Result.Result<GlobPattern, SyncWorkspaceError>
 
 /**
  * Publishable workspace packages in `sync.scope`, sorted: `publishConfig.access`
- * is `"public"`, the name is not excluded and is not the plugin itself.
+ * is `"public"`, the name is not excluded and is not the plugin itself. A scope
+ * that matches no workspace package name at all, whatever its access, fails.
  * `sync.packages`, when set, limits discovery to members whose workspace-relative
  * path matches one of its globs. Unlike the upgrade resolver, an unreadable
  * workspace fails rather than reading as empty: an empty list would pass the
@@ -102,6 +111,13 @@ export function publishableMembers(
 					message: `cannot discover workspace packages in ${rootDir}: ${error instanceof Error ? error.message : String(error)}`,
 				}),
 		});
+		// A scope that names no package at all is a typo (`@amce/*`): without this,
+		// `missing` stays empty and both gates report membership ok forever.
+		if (!packages.some((pkg) => scope.matches(pkg.name))) {
+			return yield* new SyncWorkspaceError({
+				message: `members.scope "${sync.scope}" matches no workspace package in ${rootDir}: check it for a typo`,
+			});
+		}
 		return packages
 			.filter(
 				(pkg) =>
