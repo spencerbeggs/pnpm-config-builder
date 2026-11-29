@@ -9,11 +9,18 @@ import { CliUiTest } from "@effected/cli-kit/ui/testing";
 import { Cause, Effect, Exit, Fiber, Layer, Option } from "effect";
 import { Command } from "effect/cli";
 import { onTestFinished } from "vitest";
-import { MembershipError, SyncUsageError, runSyncWrite, syncCommand } from "../../../src/cli/commands/sync.js";
+import {
+	MembershipError,
+	SyncUsageError,
+	runSyncWrite,
+	syncCommand,
+	syncWriteDoc,
+} from "../../../src/cli/commands/sync.js";
 import { WorkingDirectory } from "../../../src/cli/cwd.js";
 import { EXIT_CODES } from "../../../src/cli/exit-codes.js";
 import { SyncConfigError } from "../../../src/cli/sync/config.js";
 import { makeWorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
+import { plainText } from "../utils/doc.js";
 import { provideNodeFs } from "../utils/fs.js";
 import { makeStubResolver, stubResolverLayer } from "../utils/stub-resolver.js";
 
@@ -180,7 +187,9 @@ describe("sync (write mode)", () => {
 			writeFileSync(join(root, CHANGESET), good.replace("-> ^0.24.0", "-> ^0.99.0"), "utf8");
 			const again = yield* sync(root);
 			expect(again.wrote).toBe(true);
+			expect(again.listWritten).toBe(true);
 			expect(read(root, CHANGESET)).toBe(good);
+			expect(plainText(syncWriteDoc(again))).toContain("rewrote the stale running list");
 		}).pipe(provideNodeFs),
 	);
 
@@ -205,6 +214,26 @@ describe("sync (write mode)", () => {
 			expect(result.floors).toBe(0);
 			expect(existsSync(join(root, ".changeset/breaking-floor-x-b.md"))).toBe(false);
 			expect(result.ripples.find((r) => r.pkg === "@x/b")?.to).toBe("^0.5.1");
+		}).pipe(provideNodeFs),
+	);
+
+	// A floors-only write: the config and the list are current, but the floor
+	// pass deletes an obsolete file. The report must not claim a list rewrite.
+	it.effect("a floors-only write reports the floor changesets, not a running-list rewrite", () =>
+		Effect.gen(function* () {
+			const root = scratch(configSource({ floors: true, bRange: "^0.5.0", bFromRegistry: true }), FLOORS_FIXTURE);
+			yield* sync(root, { "@x/b": ["0.5.0"] });
+			const changeset = read(root, CHANGESET);
+			rmSync(join(root, ".changeset/one.md"));
+			const again = yield* sync(root, { "@x/b": ["0.5.0"] });
+			expect(again.floors).toBe(1);
+			expect(existsSync(join(root, ".changeset/breaking-floor-x-b.md"))).toBe(false);
+			expect(again.wrote).toBe(true);
+			expect(again.listWritten).toBe(false);
+			expect(read(root, CHANGESET)).toBe(changeset);
+			const text = plainText(syncWriteDoc(again));
+			expect(text).not.toContain("rewrote the stale running list");
+			expect(text).toContain("Updated 1 breaking-floor changeset.");
 		}).pipe(provideNodeFs),
 	);
 });
@@ -239,7 +268,7 @@ describe("sync (command)", () => {
 			const { exit, stdout } = yield* syncCli([join(root, CONFIG_PATH), "--format", "json"]);
 			expect(Exit.isSuccess(exit)).toBe(true);
 			const doc = JSON.parse(stdout) as Record<string, unknown>;
-			expect(doc).toMatchObject({ command: "sync", mode: "write", wrote: true });
+			expect(doc).toMatchObject({ command: "sync", mode: "write", wrote: true, listWritten: true });
 			expect(doc.moves).toHaveLength(2);
 			expect(doc.ripples).toHaveLength(1);
 			expect(doc.membership).toMatchObject({ missing: [] });

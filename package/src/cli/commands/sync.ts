@@ -79,6 +79,8 @@ export interface SyncWriteResult {
 	readonly membership: MembershipResult;
 	/** Whether the run changed any file: the config, the running list, the commit message or a floor changeset. */
 	readonly wrote: boolean;
+	/** Whether the running list and commit message were written. False on a floors-only write. */
+	readonly listWritten: boolean;
 }
 
 /** Read and decode the `sync` block of the config at `configFile`. */
@@ -220,7 +222,7 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 		const stale = Option.isSome(existing) && staleMoves(pending, current).length > 0;
 		// 8. The commit message, with the list.
 		if (stale) yield* writeRunningList(rootDir, sync, pluginName, mergeMoves(pending, [], current));
-		return { moves: [], ripples, floors, membership, wrote: stale || floors > 0 };
+		return { moves: [], ripples, floors, membership, wrote: stale || floors > 0, listWritten: stale };
 	}
 
 	// A peer-only row carries no `to`; `mergeMoves` settles every `to` and peer from the config.
@@ -236,7 +238,7 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	];
 	// 8. The commit message, with the list.
 	yield* writeRunningList(rootDir, sync, pluginName, mergeMoves(pending, fresh, current));
-	return { moves: mergeMoves([], fresh, current), ripples, floors, membership, wrote: true };
+	return { moves: mergeMoves([], fresh, current), ripples, floors, membership, wrote: true, listWritten: true };
 });
 
 /** One move as a report line: `catalog.pkg  from -> to`. */
@@ -257,8 +259,10 @@ export function syncWriteDoc(result: SyncWriteResult): Document {
 				{ wrap: false },
 			),
 		);
-	} else {
+	} else if (result.listWritten) {
 		blocks.push(Doc.line("The catalog was current; rewrote the stale running list."));
+	} else {
+		blocks.push(Doc.line("The catalog was current; the running list was left as it was."));
 	}
 	if (result.floors > 0) blocks.push(Doc.line(`Updated ${Fmt.plural(result.floors, "breaking-floor changeset")}.`));
 	return blocks;
@@ -268,10 +272,10 @@ export function syncWriteDoc(result: SyncWriteResult): Document {
 export function syncWriteJson(result: Result.Result<SyncWriteResult, SyncFailure>): Record<string, unknown> {
 	if (Result.isFailure(result)) {
 		const { _tag, message } = result.failure;
-		return { command: "sync", mode: "write", wrote: false, error: { kind: _tag, message } };
+		return { command: "sync", mode: "write", wrote: false, listWritten: false, error: { kind: _tag, message } };
 	}
-	const { moves, ripples, membership, wrote } = result.success;
-	return { command: "sync", mode: "write", moves, ripples, membership, wrote };
+	const { moves, ripples, membership, wrote, listWritten } = result.success;
+	return { command: "sync", mode: "write", moves, ripples, membership, wrote, listWritten };
 }
 
 // No `mustExist`, as upgrade: a missing file fails in the run, so `--format json` still prints a document.
