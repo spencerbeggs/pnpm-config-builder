@@ -35,6 +35,22 @@ const PackageName = Schema.fromJsonString(Schema.Struct({ name: Schema.String })
 const decodePackageName = Schema.decodeUnknownEffect(PackageName);
 
 /**
+ * The nearest `package.json` at or above the config file: the plugin
+ * package's manifest.
+ *
+ * @internal
+ */
+export const pluginManifest = Effect.fn("Sync.pluginManifest")(function* (configFile: string) {
+	const path = yield* Path.Path;
+	const dirs = yield* Walker.ascend(path.dirname(path.resolve(configFile)));
+	const found = yield* Walker.findUpward(dirs, (dir) => [path.join(dir, "package.json")]);
+	if (Option.isNone(found)) {
+		return yield* new SyncWorkspaceError({ message: `no package.json found at or above ${configFile}` });
+	}
+	return found.value;
+});
+
+/**
  * The name of the plugin package: the `name` of the nearest `package.json` at
  * or above the config file. Membership always excludes it.
  *
@@ -42,13 +58,7 @@ const decodePackageName = Schema.decodeUnknownEffect(PackageName);
  */
 export const pluginPackageName = Effect.fn("Sync.pluginPackageName")(function* (configFile: string) {
 	const fs = yield* FileSystem.FileSystem;
-	const path = yield* Path.Path;
-	const dirs = yield* Walker.ascend(path.dirname(path.resolve(configFile)));
-	const found = yield* Walker.findUpward(dirs, (dir) => [path.join(dir, "package.json")]);
-	if (Option.isNone(found)) {
-		return yield* new SyncWorkspaceError({ message: `no package.json found at or above ${configFile}` });
-	}
-	const manifest = found.value;
+	const manifest = yield* pluginManifest(configFile);
 	return yield* fs.readFileString(manifest).pipe(
 		Effect.flatMap(decodePackageName),
 		Effect.map((m) => m.name),
@@ -134,6 +144,14 @@ export const checkMembership = Effect.fn("Sync.checkMembership")(function* (
 });
 
 /**
+ * What to do about a membership gap: the last line of {@link membershipMessage}.
+ *
+ * @internal
+ */
+export const MEMBERSHIP_REMEDY =
+	'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.';
+
+/**
  * The failure text for publishable packages the catalog does not name.
  *
  * @internal
@@ -142,6 +160,6 @@ export function membershipMessage(missing: readonly string[], configFile: string
 	return [
 		`Publishable packages missing from the catalog in ${configFile}:`,
 		...missing.map((name) => `  - ${name}`),
-		'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.',
+		MEMBERSHIP_REMEDY,
 	].join("\n");
 }

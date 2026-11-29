@@ -1,7 +1,8 @@
 import { dirname } from "node:path";
 import type { Block, Document } from "@effected/cli-kit";
-import { CliDoc, CliFormat, CliMessage, Doc, Fmt } from "@effected/cli-kit";
+import { CliDoc, CliExit, CliFormat, CliMessage, Doc, Fmt } from "@effected/cli-kit";
 import { AtomicFile } from "@effected/files";
+import { PnpmWorkspaceFile } from "@effected/pnpm";
 import { Data, Effect, FileSystem, Option, Path, Result } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { evaluatePluginConfig } from "../evaluate.js";
@@ -11,20 +12,33 @@ import { applyEdits } from "../rewrite.js";
 import { renderCommitMessage } from "../sync/commit-message.js";
 import type { ResolvedSync } from "../sync/config.js";
 import { SyncConfigError, resolveSyncConfig } from "../sync/config.js";
-import { applyFloorEdits, planFloorEdits } from "../sync/floors.js";
+import { applyFloorEdits, describeFloorEdits, planFloorEdits } from "../sync/floors.js";
+import { exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
 import type { MembershipResult, SyncWorkspaceError } from "../sync/membership.js";
-import { checkMembership, membershipMessage, pluginPackageName } from "../sync/membership.js";
+import {
+	MEMBERSHIP_REMEDY,
+	checkMembership,
+	membershipMessage,
+	pluginManifest,
+	pluginPackageName,
+} from "../sync/membership.js";
 import type { ReleasePlanError } from "../sync/release-plan.js";
 import { readReleasePlan } from "../sync/release-plan.js";
 import type { Ripple } from "../sync/ripples.js";
 import { rippleEdits, rippleMismatches } from "../sync/ripples.js";
 import type { CatalogMove } from "../sync/running-list.js";
-import { mergeMoves, parseChangeset, renderChangeset, staleMoves } from "../sync/running-list.js";
-import type { CatalogEntry } from "../types.js";
+import { currentCatalogs, mergeMoves, parseChangeset, renderChangeset, staleMoves } from "../sync/running-list.js";
 import type { WorkspaceResolver } from "../workspace-resolve.js";
 import { findWorkspaceRoot, makeWorkspaceResolver } from "../workspace-resolve.js";
-import type { Resolver } from "./upgrade.js";
-import { UpgradeError, readCatalogSource, resolveTargetFile, runUpgrade } from "./upgrade.js";
+import type { CheckDriftRow, Resolver } from "./upgrade.js";
+import {
+	CHECK_FAILED_LABEL,
+	UpgradeError,
+	checkJsonOutcome,
+	readCatalogSource,
+	resolveTargetFile,
+	runUpgrade,
+} from "./upgrade.js";
 
 /**
  * An invalid `sync` flag combination: a usage error, so it exits 64 (mapped by
@@ -105,19 +119,22 @@ function writeFile(file: string, content: string) {
 	}).pipe(Effect.mapError(() => new UpgradeError({ message: `Cannot write ${file}` })));
 }
 
-/** The config's catalog entries by catalog name, then package. */
-function currentCatalogs(entries: readonly CatalogEntry[]): (catalog: string) => ReadonlyMap<string, CatalogEntry> {
-	const byCatalog = new Map<string, Map<string, CatalogEntry>>();
-	for (const entry of entries) {
-		const group = byCatalog.get(entry.catalog) ?? new Map<string, CatalogEntry>();
-		group.set(entry.pkg, entry);
-		byCatalog.set(entry.catalog, group);
-	}
-	return (catalog) => byCatalog.get(catalog) ?? new Map();
+/** The running-list changeset at `file`, or none when there is none yet. */
+function readRunningList(file: string) {
+	return Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		return yield* fs.readFileString(file).pipe(
+			Effect.map(Option.some),
+			Effect.catchTag("PlatformError", (error) =>
+				error.reason._tag === "NotFound" ? Effect.succeed(Option.none<string>()) : Effect.fail(error),
+			),
+			Effect.mapError(() => new UpgradeError({ message: `Cannot read ${file}` })),
+		);
+	});
 }
 
 /** Write the running list and the commit message for `moves`. */
-function writeRunningList(rootDir: string, sync: ResolvedSync, pluginName: string, moves: readonly CatalogMove[]) {
+function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: string, moves: readonly CatalogMove[]) {
 	return Effect.gen(function* () {
 		const path = yield* Path.Path;
 		yield* writeFile(
@@ -159,7 +176,6 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	resolver: Resolver;
 	workspaceResolver: WorkspaceResolver;
 }): Effect.fn.Return<SyncWriteResult, SyncFailure, FileSystem.FileSystem | Path.Path> {
-	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path.Path;
 	const file = opts.configFile;
 	const sync = yield* readSyncConfig(file);
@@ -207,21 +223,14 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	// 7. The running list.
 	const after = yield* readCatalogSource(file);
 	const current = currentCatalogs(after.entries);
-	const changesetFile = path.join(rootDir, sync.changesetPath);
-	const existing = yield* fs.readFileString(changesetFile).pipe(
-		Effect.map(Option.some),
-		Effect.catchTag("PlatformError", (error) =>
-			error.reason._tag === "NotFound" ? Effect.succeed(Option.none<string>()) : Effect.fail(error),
-		),
-		Effect.mapError(() => new UpgradeError({ message: `Cannot read ${changesetFile}` })),
-	);
+	const existing = yield* readRunningList(path.join(rootDir, sync.changesetPath));
 	const pending = Option.match(existing, { onNone: () => [], onSome: parseChangeset });
 
 	if (after.source === before) {
 		// The config is current, but the list can still be stale; a sync repairs it.
 		const stale = Option.isSome(existing) && staleMoves(pending, current).length > 0;
 		// 8. The commit message, with the list.
-		if (stale) yield* writeRunningList(rootDir, sync, pluginName, mergeMoves(pending, [], current));
+		if (stale) yield* writeListAndMessage(rootDir, sync, pluginName, mergeMoves(pending, [], current));
 		return { moves: [], ripples, floors, membership, wrote: stale || floors > 0, listWritten: stale };
 	}
 
@@ -237,9 +246,319 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 		...ripples.map((r) => ({ catalog: r.catalog, pkg: r.pkg, from: r.from, to: r.to, peer: r.peer })),
 	];
 	// 8. The commit message, with the list.
-	yield* writeRunningList(rootDir, sync, pluginName, mergeMoves(pending, fresh, current));
+	yield* writeListAndMessage(rootDir, sync, pluginName, mergeMoves(pending, fresh, current));
 	return { moves: mergeMoves([], fresh, current), ripples, floors, membership, wrote: true, listWritten: true };
 });
+
+/**
+ * One `--check` / `--local` section, in report order: versions, membership,
+ * floors, running-list, ripples; `--local` reports membership and export.
+ *
+ * @internal
+ */
+export type SectionName = "versions" | "membership" | "floors" | "running-list" | "ripples" | "export";
+
+/**
+ * A section's verdict: in sync, findings with the remedy that clears them, or
+ * an error when the section could not be evaluated at all.
+ *
+ * @remarks
+ * `error` is not a finding. A gate that read every non-zero exit as drift
+ * would blame drift for an auth failure or a typo'd package, so the document
+ * keeps the two apart and the human view labels an error with upgrade's
+ * `CHECK_FAILED_LABEL` wording.
+ *
+ * @internal
+ */
+export type SectionResult =
+	| { readonly section: SectionName; readonly status: "ok" }
+	| {
+			readonly section: SectionName;
+			readonly status: "findings";
+			readonly rows: readonly string[];
+			readonly remedy: string;
+	  }
+	| { readonly section: SectionName; readonly status: "error"; readonly kind: string; readonly message: string };
+
+/**
+ * The report of a `sync --check` or `sync --local` run; also its
+ * `--format json` document. `evaluated` is false when any section errored.
+ *
+ * @internal
+ */
+export interface SyncCheckDoc {
+	readonly command: "sync";
+	readonly mode: "check" | "local";
+	readonly evaluated: boolean;
+	readonly sections: readonly SectionResult[];
+}
+
+/** The remedy for everything a plain `sync` repairs. */
+const syncRemedy = (configFile: string): string => `Run \`rolldown-pnpm-config sync ${configFile}\`.`;
+
+/** The remedy for export drift: the export writes the yaml, the rebuild serves what it wrote. */
+const EXPORT_REMEDY = "Run `pnpm pnpm:export`, then rebuild the plugin.";
+
+/** A section with nothing to report. */
+const ok = (section: SectionName): SectionResult => ({ section, status: "ok" });
+
+/** `rows` as findings, or ok when there are none. */
+const findings = (section: SectionName, rows: readonly string[], remedy: string): SectionResult =>
+	rows.length === 0 ? ok(section) : { section, status: "findings", rows, remedy };
+
+/**
+ * Evaluate one section. A typed failure becomes its `error` status, so one
+ * section that cannot be read never hides the verdict of the next.
+ */
+function evaluate<E extends { readonly _tag: string; readonly message: string }, R>(
+	section: SectionName,
+	effect: Effect.Effect<SectionResult, E, R>,
+): Effect.Effect<SectionResult, never, R> {
+	return effect.pipe(
+		Effect.catch((error) =>
+			Effect.succeed<SectionResult>({ section, status: "error", kind: error._tag, message: error.message }),
+		),
+	);
+}
+
+/** One drift row: `catalog.pkg  from -> to  (source)`; a peer-only resync keeps its range. */
+function driftRow(row: CheckDriftRow): string {
+	const move = row.to === undefined ? `${row.from} (peer only)` : `${row.from} -> ${row.to}`;
+	return `  ${row.catalog}.${row.pkg}  ${move}  (${row.source})`;
+}
+
+/** Versions: the upgrade's own check, a dry run scoped to the sync catalog. */
+function versionsSection(
+	opts: { configFile: string; resolver: Resolver; workspaceResolver: WorkspaceResolver },
+	sync: ResolvedSync,
+) {
+	return runUpgrade({
+		file: opts.configFile,
+		resolver: opts.resolver,
+		workspaceResolver: opts.workspaceResolver,
+		catalog: sync.catalog,
+		dryRun: true,
+	}).pipe(
+		Effect.result,
+		Effect.map((result): SectionResult => {
+			// `checkJsonOutcome` decides what counts as a resolution failure, so the
+			// two gates can never disagree about it.
+			const { failure } = checkJsonOutcome(result);
+			if (failure !== undefined) {
+				return { section: "versions", status: "error", kind: failure.kind ?? "resolution", message: failure.message };
+			}
+			const changed = Result.isSuccess(result) ? result.success.changed : [];
+			return findings("versions", changed.map(driftRow), syncRemedy(opts.configFile));
+		}),
+	);
+}
+
+/** Membership: publishable workspace members the sync catalog does not name. */
+function membershipSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+	return evaluate(
+		"membership",
+		checkMembership(configFile, rootDir, sync).pipe(
+			Effect.map((m) =>
+				findings(
+					"membership",
+					m.missing.map((name) => `  - ${name}`),
+					MEMBERSHIP_REMEDY,
+				),
+			),
+		),
+	);
+}
+
+/** Floors: the breaking-floor changesets on disk differ from the ones the plan derives. */
+function floorsSection(configFile: string, rootDir: string) {
+	return evaluate(
+		"floors",
+		planFloorEdits(rootDir).pipe(
+			Effect.map(({ raised, edits }) =>
+				findings(
+					"floors",
+					describeFloorEdits(raised, edits)
+						.split("\n")
+						.filter((line) => line !== ""),
+					syncRemedy(configFile),
+				),
+			),
+		),
+	);
+}
+
+/** The running list: a pending list whose moves disagree with the config. Absent is in sync. */
+function runningListSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+	return evaluate(
+		"running-list",
+		Effect.gen(function* () {
+			const path = yield* Path.Path;
+			const existing = yield* readRunningList(path.join(rootDir, sync.changesetPath));
+			if (Option.isNone(existing)) return ok("running-list");
+			const { entries } = yield* readCatalogSource(configFile);
+			const stale = staleMoves(parseChangeset(existing.value), currentCatalogs(entries));
+			return findings("running-list", stale, syncRemedy(configFile));
+		}),
+	);
+}
+
+/** Ripples: entries behind the version the release plan would release, which the upgrade cannot see. */
+function ripplesSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+	return evaluate(
+		"ripples",
+		Effect.gen(function* () {
+			const plan = yield* readReleasePlan(rootDir);
+			const { entries } = yield* readCatalogSource(configFile, sync.catalog);
+			const ripples = yield* rippleMismatches(entries, plan);
+			const rows = ripples.map((r) => `  ${r.catalog}.${r.pkg}  ${r.from} -> ${r.to}`);
+			return findings("ripples", rows, syncRemedy(configFile));
+		}),
+	);
+}
+
+/**
+ * Export parity: the exported catalogs in `pnpm-workspace.yaml` against what
+ * the built pnpmfile serves. A missing build is a finding (build it), not an
+ * error: nothing is wrong with the tree that a build does not fix.
+ */
+function exportSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+	return evaluate(
+		"export",
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const path = yield* Path.Path;
+			const pnpmfile = path.resolve(path.dirname(yield* pluginManifest(configFile)), sync.pnpmfile);
+			const served = yield* readServedCatalogs(pnpmfile).pipe(Effect.result);
+			if (Result.isFailure(served)) {
+				if (yield* fs.exists(pnpmfile)) return yield* Effect.fail(served.failure);
+				return findings("export", [`  ${pnpmfile}: not built`], served.failure.message);
+			}
+			const source = yield* fs.readFileString(path.join(rootDir, "pnpm-workspace.yaml"));
+			const workspace = yield* PnpmWorkspaceFile.parse(source);
+			const names = exportedCatalogNames(served.success, sync);
+			return findings("export", exportDrift(served.success, names, { ...workspace.value }), EXPORT_REMEDY);
+		}),
+	);
+}
+
+/** What both gates start from: the decoded `sync` block and the workspace root. */
+function gateContext(configFile: string) {
+	return Effect.gen(function* () {
+		const path = yield* Path.Path;
+		const sync = yield* readSyncConfig(configFile);
+		return { sync, rootDir: findWorkspaceRoot(dirname(path.resolve(configFile))) };
+	});
+}
+
+/** The document over `sections`, `evaluated` derived from them. */
+function checkDoc(mode: SyncCheckDoc["mode"], sections: readonly SectionResult[]): SyncCheckDoc {
+	return { command: "sync", mode, evaluated: sections.every((s) => s.status !== "error"), sections };
+}
+
+/**
+ * Report whether a plain `sync` would change anything, and why. Never writes.
+ *
+ * @remarks
+ * Every section is evaluated, in the order versions, membership, floors (when
+ * `sync.floors` is on), running-list, ripples, and none short-circuits: the
+ * scripts this ports stop at the first failure, but a red check that lists
+ * everything saves a round trip. Only an unreadable or invalid config fails
+ * the run; a section that cannot be evaluated is an `error` section.
+ *
+ * @internal
+ */
+export const runSyncCheck = Effect.fn("Sync.runSyncCheck")(function* (opts: {
+	configFile: string;
+	resolver: Resolver;
+	workspaceResolver: WorkspaceResolver;
+}): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
+	const file = opts.configFile;
+	const { sync, rootDir } = yield* gateContext(file);
+	const sections = yield* Effect.all([
+		versionsSection(opts, sync),
+		membershipSection(file, rootDir, sync),
+		...(sync.floors ? [floorsSection(file, rootDir)] : []),
+		runningListSection(file, rootDir, sync),
+		ripplesSection(file, rootDir, sync),
+	]);
+	return checkDoc("check", sections);
+});
+
+/**
+ * The offline push-time gate: membership, and that the exported catalogs in
+ * `pnpm-workspace.yaml` match what the built plugin serves. No registry, no
+ * release plan, no version drift; writes nothing.
+ *
+ * @remarks
+ * The sync catalog and its `:peers` sibling are not exported by default, so a
+ * lagging sync catalog in the yaml is not reported: that is `--check`'s
+ * versions question, and it needs the network.
+ *
+ * @internal
+ */
+export const runSyncLocal = Effect.fn("Sync.runSyncLocal")(function* (opts: {
+	configFile: string;
+}): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
+	const file = opts.configFile;
+	const { sync, rootDir } = yield* gateContext(file);
+	const sections = yield* Effect.all([membershipSection(file, rootDir, sync), exportSection(file, rootDir, sync)]);
+	return checkDoc("local", sections);
+});
+
+/** The gate's exit code: 0 when every section is ok, 1 for any finding or error. @internal */
+export function syncCheckExit(doc: SyncCheckDoc): 0 | 1 {
+	return doc.sections.every((s) => s.status === "ok") ? 0 : 1;
+}
+
+/** A finding section's heading. */
+function findingsHeading(section: SectionName, count: number): string {
+	switch (section) {
+		case "versions":
+			return `Catalog drift detected in ${Fmt.plural(count, "package")}:`;
+		case "membership":
+			return "Publishable packages missing from the catalog:";
+		case "floors":
+			return `Breaking floors are out of date in ${Fmt.plural(count, "changeset")}:`;
+		case "running-list":
+			return `The running list disagrees with the catalog config on ${Fmt.plural(count, "package")}:`;
+		case "ripples":
+			return `Catalog is behind on ${Fmt.plural(count, "dependency-ripple bump")}:`;
+		case "export":
+			return "pnpm-workspace.yaml does not match the catalogs the built plugin serves:";
+	}
+}
+
+/** The human view of a gate run: every section that is not ok, in order. @internal */
+export function syncCheckView(doc: SyncCheckDoc): Document {
+	const failing = doc.sections.filter((s): s is Exclude<SectionResult, { readonly status: "ok" }> => s.status !== "ok");
+	if (failing.length === 0) {
+		return [
+			Doc.line(
+				doc.mode === "check" ? "Catalogs are in sync." : "Catalog membership and the exported catalogs are in sync.",
+			),
+		];
+	}
+	return failing.map((s) => {
+		if (s.status === "findings") {
+			return Doc.section(undefined, [
+				Doc.line(findingsHeading(s.section, s.rows.length)),
+				Doc.lines(s.rows, { wrap: false }),
+				Doc.line(s.remedy),
+			]);
+		}
+		const heading =
+			s.section === "versions"
+				? CHECK_FAILED_LABEL
+				: `The ${s.section} section could not be evaluated (${s.kind}, not a finding):`;
+		return Doc.section(undefined, [
+			Doc.line(heading),
+			Doc.lines(
+				s.message.split("\n").map((line) => `  ${line}`),
+				{ wrap: false },
+			),
+		]);
+	});
+}
 
 /** One move as a report line: `catalog.pkg  from -> to`. */
 function moveLine(move: CatalogMove, note = ""): string {
@@ -318,7 +637,38 @@ export const syncCommand = Command.make(
 				return yield* new SyncUsageError({ message: "--check and --local cannot be combined; pass one" });
 			}
 			if (check || local) {
-				return yield* new SyncUsageError({ message: `sync ${check ? "--check" : "--local"} is not implemented yet` });
+				const mode = check ? "check" : "local";
+				const result = yield* resolveTargetFile(config).pipe(
+					Effect.flatMap((file) =>
+						check
+							? // Only `--check` reads the registry; `--local` never yields the resolver.
+								Effect.flatMap(RegistryResolver, (resolver) =>
+									runSyncCheck({
+										configFile: file,
+										resolver,
+										workspaceResolver: makeWorkspaceResolver(findWorkspaceRoot(dirname(file))),
+									}),
+								)
+							: runSyncLocal({ configFile: file }),
+					),
+					Effect.result,
+				);
+				if (Result.isFailure(result)) {
+					if (format === "json") {
+						const { _tag, message } = result.failure;
+						const json = { command: "sync", mode, evaluated: false, sections: [], error: { kind: _tag, message } };
+						yield* CliFormat.print("json", { doc: () => [], json: () => json }, ONE_LINE);
+					}
+					return yield* Effect.fail(result.failure);
+				}
+				const doc = result.success;
+				// The gate report is the product: stdout, in every outcome, exit by `CliExit`.
+				yield* CliFormat.print(
+					format === "json" ? "json" : "auto",
+					{ doc: () => syncCheckView(doc), json: () => doc },
+					ONE_LINE,
+				);
+				return yield* CliExit.set(syncCheckExit(doc));
 			}
 			const resolver = yield* RegistryResolver;
 			const result = yield* resolveTargetFile(config).pipe(

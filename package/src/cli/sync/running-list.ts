@@ -14,8 +14,28 @@ export interface CatalogMove {
 	readonly peer: string | undefined;
 }
 
-/** The live catalog entries by package, for one catalog name. */
-type CurrentCatalog = (catalog: string) => ReadonlyMap<string, CatalogEntry>;
+/**
+ * The live catalog entries by package, for one catalog name.
+ *
+ * @internal
+ */
+export type CurrentCatalog = (catalog: string) => ReadonlyMap<string, CatalogEntry>;
+
+/**
+ * The config's catalog entries by catalog name, then package: the
+ * {@link CurrentCatalog} that {@link mergeMoves} and {@link staleMoves} read.
+ *
+ * @internal
+ */
+export function currentCatalogs(entries: readonly CatalogEntry[]): CurrentCatalog {
+	const byCatalog = new Map<string, Map<string, CatalogEntry>>();
+	for (const entry of entries) {
+		const group = byCatalog.get(entry.catalog) ?? new Map<string, CatalogEntry>();
+		group.set(entry.pkg, entry);
+		byCatalog.set(entry.catalog, group);
+	}
+	return (catalog) => byCatalog.get(catalog) ?? new Map();
+}
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 

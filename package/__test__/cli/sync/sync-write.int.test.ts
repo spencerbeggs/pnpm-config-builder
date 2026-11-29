@@ -1,82 +1,21 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
-import { CliEnv, CliExit, CliLinks } from "@effected/cli-kit";
-import { CliUiTest } from "@effected/cli-kit/ui/testing";
-import { Cause, Effect, Exit, Fiber, Layer, Option } from "effect";
-import { Command } from "effect/cli";
-import { onTestFinished } from "vitest";
-import {
-	MembershipError,
-	SyncUsageError,
-	runSyncWrite,
-	syncCommand,
-	syncWriteDoc,
-} from "../../../src/cli/commands/sync.js";
-import { WorkingDirectory } from "../../../src/cli/cwd.js";
-import { EXIT_CODES } from "../../../src/cli/exit-codes.js";
+import { Effect, Exit } from "effect";
+import { MembershipError, SyncUsageError, runSyncWrite, syncWriteDoc } from "../../../src/cli/commands/sync.js";
 import { SyncConfigError } from "../../../src/cli/sync/config.js";
 import { makeWorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
 import { plainText } from "../utils/doc.js";
 import { provideNodeFs } from "../utils/fs.js";
-import { makeStubResolver, stubResolverLayer } from "../utils/stub-resolver.js";
+import { makeStubResolver } from "../utils/stub-resolver.js";
+import { SYNC_CONFIG_PATH, configSource, exitCodeOf, failureOf, scratch, syncCli } from "../utils/sync.js";
 
-const FIXTURE = fileURLToPath(new URL("../fixtures/sync/write/", import.meta.url));
 // `@x/b` is a 0.x dependent with a `workspace:^` peer on `@x/a`, so its patch crosses a breaking floor.
 const FLOORS_FIXTURE = fileURLToPath(new URL("../fixtures/sync/write-floors/", import.meta.url));
-const CONFIG_PATH = "packages/plugin/lib/configs/pnpm-config.plugin.ts";
+const CONFIG_PATH = SYNC_CONFIG_PATH;
 const CHANGESET = ".changeset/catalog-sync.md";
 const COMMIT = ".changeset/catalog-sync.commit.txt";
-
-interface ConfigOptions {
-	readonly sync?: string | null;
-	readonly floors?: boolean;
-	readonly withB?: boolean;
-	/** `@x/b`'s range and peer literal. */
-	readonly bRange?: string;
-	/** Resolve `@x/b` from the registry instead of the workspace. */
-	readonly bFromRegistry?: boolean;
-}
-
-/**
- * The plugin config. `@x/a` has a minor changeset, so the workspace resolver
- * moves it (an upgrade move); `@x/b` depends on it and is bumped only as a
- * ripple, which the upgrade cannot see.
- */
-function configSource(opts: ConfigOptions = {}): string {
-	const sync =
-		opts.sync === null
-			? ""
-			: (opts.sync ?? `sync: { catalog: "x", members: { scope: "@x/*" }, floors: ${opts.floors ?? false} },\n`);
-	const b =
-		opts.withB === false
-			? ""
-			: `   "@x/b": { range: "${opts.bRange ?? "^1.0.0"}", peer: "${opts.bRange ?? "^1.0.0"}", strategy: "lock-minor"${opts.bFromRegistry ? "" : ', source: "workspace"'} },\n`;
-	return `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
-export const plugin = PnpmConfigPlugin({
- name: "@x/pnpm-plugin",
- ${sync} catalogs: {
-  x: { packages: {
-   "@x/a": { range: "^0.23.1", source: "workspace" },
-${b}  } },
- },
-});
-`;
-}
-
-/** A scratch copy of the write fixture with `source` as the plugin config; returns the workspace root. */
-function scratch(source: string, fixture = FIXTURE): string {
-	const dir = mkdtempSync(join(tmpdir(), "sync-write-"));
-	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-	cpSync(fixture, dir, { recursive: true });
-	const file = join(dir, CONFIG_PATH);
-	mkdirSync(dirname(file), { recursive: true });
-	writeFileSync(file, source, "utf8");
-	return dir;
-}
 
 const read = (root: string, relative: string): string => readFileSync(join(root, relative), "utf8");
 
@@ -87,37 +26,6 @@ const sync = (root: string, registry: Record<string, string[]> = {}) =>
 		resolver: makeStubResolver({ versions: registry }),
 		workspaceResolver: makeWorkspaceResolver(root),
 	});
-
-const presentation = Layer.mergeAll(
-	CliEnv.layerTest({ tty: false, columns: 100, audience: "agent" }),
-	CliLinks.layerTest("off"),
-);
-
-/** `rolldown-pnpm-config sync <args>` under a non-interactive session; resolves to its exit and stdout. */
-const syncCli = (args: ReadonlyArray<string>) =>
-	Effect.gen(function* () {
-		const session = yield* CliUiTest.session({ color: "none", interactive: false });
-		const exit = yield* Command.runWith(syncCommand, { version: "0.0.0" })(args).pipe(
-			Effect.provide(session.layer),
-			Effect.provide(presentation),
-			Effect.provide(stubResolverLayer({})),
-			Effect.provide(CliExit.layer),
-			Effect.provideService(WorkingDirectory, "/"),
-			Effect.provide(NodeServices.layer),
-			Effect.forkScoped,
-			Effect.flatMap(Fiber.await),
-		);
-		return { exit, stdout: yield* session.stdout, stderr: yield* session.stderr };
-	});
-
-const failureOf = (exit: Exit.Exit<unknown, unknown>): unknown =>
-	Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined;
-
-/** The exit code `CliRuntime.main` maps a typed failure to: `EXIT_CODES` by tag, else 1. */
-const exitCodeOf = (error: unknown): number =>
-	error !== null && typeof error === "object" && "_tag" in error && typeof error._tag === "string"
-		? (EXIT_CODES[error._tag] ?? 1)
-		: 1;
 
 describe("sync (write mode)", () => {
 	it.effect("refuses a membership gap before any file changes", () =>
