@@ -1,5 +1,22 @@
 # rolldown-pnpm-config
 
+## 3.2.1
+
+### Dependencies
+
+| Dependency | Type | Action | From | To |
+| --- | --- | --- | --- | --- |
+| @effected/changesets | dependency | updated | 0.10.0 | 0.11.0 |
+| @effected/cli-kit | dependency | updated | 0.33.1 | 0.34.0 |
+| @effected/files | dependency | updated | 0.5.0 | 0.6.0 |
+| @effected/pnpm | dependency | updated | 0.1.3 | 0.1.4 |
+| @effected/walker | dependency | updated | 0.32.0 | 0.33.0 |
+| @effected/workspaces | dependency | updated | 0.49.4 | 0.49.5 |
+
+### Maintenance
+
+- `sync` now writes its running-list changeset and its breaking-floor changesets with `@effected/changesets`' `ChangesetFile.render` rather than a hand-built template. The files are byte-identical to before. A plugin name the changesets parser would not read back now fails the run with a message, rather than being written into a changeset that cannot be parsed.
+
 ## 3.2.0
 
 ### Features
