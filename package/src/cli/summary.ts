@@ -1,4 +1,4 @@
-import type { Block, Document, Inline } from "@effected/cli-kit";
+import type { Document, Inline } from "@effected/cli-kit";
 import { Doc, Fmt } from "@effected/cli-kit";
 import { row, tone } from "./render/tone.js";
 import type { RejectedEdit } from "./validate.js";
@@ -82,18 +82,18 @@ export function summaryDoc(
 		}
 	}
 	// Table rows: each kept whole on one line at any width, as the table is.
-	const blocks: Block[] = [Doc.lines(lines, { wrap: false })];
-	if (rejected && rejected.length > 0) {
-		blocks.push(
-			Doc.line(""),
-			Doc.lines(
-				[
-					row("⚠", 0, [tone("Rejected (no published version satisfies these):", "warn")]),
-					...rejected.map((r) => row("⚠", 1, [tone(`${r.pkg} ${r.kind} ${r.value} — ${r.reason}`, "warn")])),
-				],
-				{ wrap: false },
-			),
-		);
-	}
-	return blocks;
+	return Doc.concat(
+		Doc.lines(lines, { wrap: false }),
+		rejected !== undefined &&
+			rejected.length > 0 && [
+				Doc.line(""),
+				Doc.lines(
+					[
+						row("⚠", 0, [tone("Rejected (no published version satisfies these):", "warn")]),
+						...rejected.map((r) => row("⚠", 1, [tone(`${r.pkg} ${r.kind} ${r.value} — ${r.reason}`, "warn")])),
+					],
+					{ wrap: false },
+				),
+			],
+	);
 }

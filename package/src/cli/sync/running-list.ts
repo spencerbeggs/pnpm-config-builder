@@ -1,3 +1,6 @@
+import type { ChangesetRenderError } from "@effected/changesets";
+import { ChangesetFile } from "@effected/changesets";
+import type { Result } from "effect";
 import type { CatalogEntry } from "../types.js";
 
 /**
@@ -79,7 +82,7 @@ export function renderChangeset(
 	bump: "patch" | "minor",
 	moves: readonly CatalogMove[],
 	catalog: string,
-): string {
+): Result.Result<string, ChangesetRenderError> {
 	const body =
 		moves.length === 0
 			? `- Synced the \`${catalog}\` catalog to the current release versions`
@@ -89,7 +92,7 @@ export function renderChangeset(
 						return `### Updates ${moveSummary(name, group.length)}\n\n${lines.join("\n")}`;
 					})
 					.join("\n\n");
-	return `---\n"${pluginName}": ${bump}\n---\n\n## Maintenance\n\n${body}\n`;
+	return ChangesetFile.renderResult({ releases: { [pluginName]: bump }, summary: `## Maintenance\n\n${body}` });
 }
 
 /** One `### Updates … catalog:<catalog> …` heading, capturing the catalog. */

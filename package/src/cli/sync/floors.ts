@@ -1,5 +1,12 @@
 import type { BreakingFloor } from "@effected/changesets";
-import { ChangesetConfig, PendingChangeset, PendingChangesets, PreState, ReleasePlan } from "@effected/changesets";
+import {
+	ChangesetConfig,
+	ChangesetFile,
+	PendingChangeset,
+	PendingChangesets,
+	PreState,
+	ReleasePlan,
+} from "@effected/changesets";
 import { WorkspaceDiscovery } from "@effected/workspaces";
 import type { PlatformError } from "effect";
 import { Effect, FileSystem, Option, Path } from "effect";
@@ -17,11 +24,7 @@ export const FLOOR_PREFIX = "breaking-floor-";
  *
  * @internal
  */
-export interface RaisedRelease {
-	readonly name: string;
-	readonly required: BreakingFloor["required"];
-	readonly causes: BreakingFloor["causes"];
-}
+export type RaisedRelease = Pick<BreakingFloor, "name" | "required" | "causes">;
 
 /**
  * One file the floor pass would change, `path` relative to the workspace
@@ -39,13 +42,16 @@ const floorFile = (name: string): string => `${FLOOR_PREFIX}${name.replace(/^@/,
 const isFloorFile = (file: string): boolean => file.startsWith(FLOOR_PREFIX) && file.endsWith(".md");
 
 /** The changeset raising one package, with a line per dependency whose floor it crosses. */
-const renderFloorChangeset = (raised: RaisedRelease): string => {
+const renderFloorChangeset = (raised: RaisedRelease) => {
 	const lines = raised.causes.map(
 		(cause) =>
 			`- Requires \`${cause.dependency}\` ${cause.newVersion} (\`${cause.kind}\`: \`${cause.range}\`), a breaking release from ${cause.oldVersion}. A consumer still on ${cause.oldVersion} cannot install this version beside it, so this release leaves its own version line too.`,
 	);
 	const upgrade = raised.causes.map((cause) => `\`${cause.dependency}\` to ${cause.newVersion}`).join(", ");
-	return `---\n"${raised.name}": ${raised.required}\n---\n\n## Breaking Changes\n\n${lines.join("\n")}\n\nTo upgrade, move ${upgrade} in the same install as this release.\n`;
+	return ChangesetFile.render({
+		releases: { [raised.name]: raised.required },
+		summary: `## Breaking Changes\n\n${lines.join("\n")}\n\nTo upgrade, move ${upgrade} in the same install as this release.`,
+	});
 };
 
 /**
@@ -123,7 +129,12 @@ export const planFloorEdits = Effect.fn("Sync.planFloorEdits")(function* (rootDi
 	for (const r of raised) {
 		const file = floorFile(r.name);
 		wanted.add(file);
-		const content = renderFloorChangeset(r);
+		const content = yield* renderFloorChangeset(r).pipe(
+			Effect.mapError(
+				(error) =>
+					new ReleasePlanError({ message: `Floor changeset for ${r.name} could not be rendered: ${error.message}` }),
+			),
+		);
 		const target = path.join(dir, file);
 		const current = yield* fs.readFileString(target).pipe(Effect.option);
 		if (Option.isNone(current) || current.value !== content) edits.push({ path: `.changeset/${file}`, content });

@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import type { CatalogMove } from "../../../src/cli/sync/running-list.js";
 import { mergeMoves, parseChangeset, renderChangeset, staleMoves } from "../../../src/cli/sync/running-list.js";
 import type { CatalogEntry } from "../../../src/cli/types.js";
+import { renderChangesetText } from "../../utils/render-changeset.js";
 
 const move = (pkg: string, from: string, to: string, peer?: string, catalog = "effected"): CatalogMove => ({
 	catalog,
@@ -29,8 +31,13 @@ const current =
 		new Map(entries.filter((e) => e.catalog === catalog).map((e) => [e.pkg, e]));
 
 describe("renderChangeset", () => {
+	it("refuses a plugin name the changeset parser would not read back", () => {
+		const result = renderChangeset("", "patch", [], "effected");
+		expect(Result.isFailure(result) && result.failure._tag).toBe("ChangesetRenderError");
+	});
+
 	it("pins the exact text, sorted by package", () => {
-		const text = renderChangeset(
+		const text = renderChangesetText(
 			"@effected/pnpm-plugin-effected",
 			"patch",
 			[move("@effected/b", "^0.2.0", "^0.3.0", "^0.3.0"), move("@effected/a", "^0.1.0", "^0.1.1", "^0.1.0")],
@@ -54,14 +61,14 @@ describe("renderChangeset", () => {
 	});
 
 	it("uses the singular for one move and drops an unknown peer", () => {
-		const text = renderChangeset("p", "minor", [move("@x/a", "^1.0.0", "^1.1.0")], "effected");
+		const text = renderChangesetText("p", "minor", [move("@x/a", "^1.0.0", "^1.1.0")], "effected");
 		expect(text).toContain('"p": minor');
 		expect(text).toContain("### Updates 1 catalog:effected version\n");
 		expect(text).toContain("- `@x/a` ^1.0.0 -> ^1.1.0\n");
 	});
 
 	it("gives the fallback body for no moves", () => {
-		const text = renderChangeset("p", "patch", [], "effected");
+		const text = renderChangesetText("p", "patch", [], "effected");
 		expect(text).toBe(
 			'---\n"p": patch\n---\n\n## Maintenance\n\n- Synced the `effected` catalog to the current release versions\n',
 		);
@@ -74,7 +81,7 @@ describe("renderChangeset", () => {
 			move("@x/b", ">=0.1.0 <1", "^1.0.0"),
 			move("@x/c", "^1.0.0", "^1.1.0", "^1.0.0", "other"),
 		];
-		const parsed = parseChangeset(renderChangeset("p", "patch", moves, "effected"));
+		const parsed = parseChangeset(renderChangesetText("p", "patch", moves, "effected"));
 		expect(parsed).toEqual(moves);
 	});
 });
@@ -90,7 +97,7 @@ describe("parseChangeset", () => {
 
 	it("parses a list checked out with CRLF line endings", () => {
 		const moves = [move("@x/a", "^0.1.0", "^0.2.0", "^0.2.0"), move("@x/b", "^1.0.0", "^1.1.0")];
-		const crlf = renderChangeset("p", "patch", moves, "effected").replaceAll("\n", "\r\n");
+		const crlf = renderChangesetText("p", "patch", moves, "effected").replaceAll("\n", "\r\n");
 		expect(parseChangeset(crlf)).toEqual(moves);
 	});
 });
