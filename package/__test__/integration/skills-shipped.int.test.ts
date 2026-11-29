@@ -6,6 +6,7 @@ import { Yaml } from "@effected/yaml";
 import { Result } from "effect";
 import { describe, expect, it } from "vitest";
 import { frontmatter, relativeLinks, scalar, skillMarkdown } from "./utils/skill-markdown.js";
+import { hasJq, runStep, workflowSteps } from "./utils/workflow-steps.js";
 
 const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const built = join(pkgRoot, "dist", "prod", "npm", "pkg");
@@ -16,6 +17,9 @@ const ASSETS = ["catalog-sync.yml", "pre-push.sh"];
 const hasBuild = existsSync(built);
 if (!hasBuild) {
 	console.warn("skills-shipped: dist/prod/npm/pkg is absent; run `pnpm run build` to exercise this test");
+}
+if (!hasJq) {
+	console.warn("skills-shipped: jq is not on the PATH; the workflow step scripts are not exercised");
 }
 
 describe("relativeLinks", () => {
@@ -85,6 +89,25 @@ describe("skill assets in source", () => {
 		expect(run.status).toBe(0);
 	});
 
+	it("pre-push.sh runs its body in a subshell that fails the hook when the gate fails", () => {
+		const text = readFileSync(join(assets, "pre-push.sh"), "utf8");
+		const lines = text.trimEnd().split("\n");
+		const open = lines.indexOf("(");
+		expect(open).toBeGreaterThan(0);
+		// Nothing but the shebang, comments and blank lines outside the subshell.
+		for (const line of lines.slice(0, open)) expect(line === "" || line.startsWith("#"), line).toBe(true);
+		expect(lines.at(-1)).toBe(") || exit $?");
+		const body = lines.slice(open + 1, -1).join("\n");
+		for (const statement of ["exit 0", "set -e", "cd "]) expect(body).toContain(statement);
+	});
+
+	it("every `git diff --cached` in the workflow passes --no-renames", () => {
+		const text = readFileSync(join(assets, "catalog-sync.yml"), "utf8");
+		const diffs = text.match(/git diff --cached[^\n)]*/g) ?? [];
+		expect(diffs.length).toBeGreaterThanOrEqual(2);
+		for (const diff of diffs) expect(diff).toContain("--no-renames");
+	});
+
 	it("pre-push.sh runs sync --local directly, never --check (the pair is a usage error)", () => {
 		const text = readFileSync(join(assets, "pre-push.sh"), "utf8");
 		expect(text).toMatch(/rolldown-pnpm-config sync --local /);
@@ -108,13 +131,110 @@ describe("skill assets in source", () => {
 		expect(gate?.run).toContain(".evaluated");
 		expect(gate?.run).toContain("findings");
 		expect(gate?.run).toContain("drift=");
-		expect(report?.if).toBe("always()");
+		expect(report?.if).toMatch(/^\$\{\{ !cancelled\(\) \}\}$/);
 		expect(report?.run).not.toContain("catalog-check.outcome");
 		expect(report).toBeDefined();
 		expect(JSON.stringify(report)).not.toContain("catalog-check.outcome");
 		expect(text.match(/\/check-runs/g)).toHaveLength(1);
 		const sync = steps.find((step) => step.id === "catalog-sync");
 		expect(sync?.if).toContain("steps.gate.outputs.drift");
+	});
+});
+
+describe.skipIf(!hasJq)("the workflow's gate and report scripts", () => {
+	const steps = workflowSteps(join(sourceSkills, "rolldown-pnpm-config", "assets", "catalog-sync.yml"), "catalog-sync");
+	const gateScript = steps.find((step) => step.id === "gate")?.run ?? "";
+	const reportScript = steps.find((step) => step.name?.startsWith("Report the catalog check run"))?.run ?? "";
+
+	const gate = (report?: string) =>
+		runStep(gateScript, {}, report === undefined ? {} : { "catalog-check.json": report }).outputs;
+
+	/** The check run's conclusion and title, given the gate outputs and the rest of the job. */
+	const report = (
+		outputs: Record<string, string>,
+		job: { status?: string; sync?: string; changed?: string; commitUrl?: string } = {},
+	) => {
+		const run = runStep(reportScript, {
+			GH_TOKEN: "t",
+			REPO: "o/r",
+			HEAD_SHA: "abc",
+			JOB_STATUS: job.status ?? "success",
+			EVALUATED: outputs.evaluated ?? "",
+			DRIFT: outputs.drift ?? "",
+			SYNC: job.sync ?? "",
+			CHANGED: job.changed ?? "",
+			COMMIT_URL: job.commitUrl ?? "",
+			RUN_URL: "https://example.test/run",
+		});
+		return { status: run.status, conclusion: run.ghFields.conclusion, title: run.ghFields["output[title]"] };
+	};
+
+	const sections = (...statuses: string[]) =>
+		statuses.map((status, i) =>
+			status === "error"
+				? { section: `s${i}`, status, kind: "resolution", message: "boom" }
+				: status === "findings"
+					? { section: `s${i}`, status, rows: ["  x"], remedy: "r" }
+					: { section: `s${i}`, status },
+		);
+	const doc = (evaluated: boolean, ...statuses: string[]) =>
+		JSON.stringify({ command: "sync", mode: "check", evaluated, sections: sections(...statuses) });
+
+	it("all ok: evaluated, no drift, and the check run succeeds", () => {
+		const outputs = gate(doc(true, "ok", "ok", "ok"));
+		expect(outputs).toEqual({ evaluated: "true", drift: "false" });
+		expect(report(outputs)).toEqual({ status: 0, conclusion: "success", title: "Catalog is up to date" });
+	});
+
+	it("findings: drift, synced and committed reports failure with the commit", () => {
+		const outputs = gate(doc(true, "ok", "findings"));
+		expect(outputs).toEqual({ evaluated: "true", drift: "true" });
+		expect(report(outputs, { sync: "success", changed: "true", commitUrl: "https://c" })).toMatchObject({
+			status: 1,
+			conclusion: "failure",
+			title: "Catalog was out of date, synced",
+		});
+		expect(report(outputs, { sync: "success", changed: "false" }).title).toBe("Catalog check and sync disagree");
+		expect(report(outputs, { status: "failure", sync: "failure" }).title).toBe(
+			"Catalog is out of date and the sync did not complete",
+		);
+	});
+
+	it("an error section is unevaluated, even beside a finding", () => {
+		const outputs = gate(doc(false, "findings", "error"));
+		expect(outputs.evaluated).toBe("false");
+		expect(report(outputs)).toMatchObject({ conclusion: "failure", title: "Catalog check could not be evaluated" });
+	});
+
+	it("a config error (evaluated: false, no sections) is unevaluated with no drift", () => {
+		const outputs = gate(
+			JSON.stringify({
+				command: "sync",
+				mode: "check",
+				evaluated: false,
+				sections: [],
+				error: { kind: "SyncConfigError", message: "no `sync` block" },
+			}),
+		);
+		expect(outputs).toEqual({ evaluated: "false", drift: "false" });
+		expect(report(outputs).title).toBe("Catalog check could not be evaluated");
+	});
+
+	it.each([
+		["an empty report", ""],
+		["an unparseable report", "not json"],
+		["a missing report", undefined],
+	])("%s is unevaluated with no drift", (_, content) => {
+		const outputs = gate(content);
+		expect(outputs).toEqual({ evaluated: "false", drift: "false" });
+		expect(report(outputs).title).toBe("Catalog check could not be evaluated");
+	});
+
+	it("a setup failure (no gate outputs at all) is reported as unevaluated", () => {
+		expect(report({}, { status: "failure" })).toMatchObject({
+			conclusion: "failure",
+			title: "Catalog check could not be evaluated",
+		});
 	});
 });
 

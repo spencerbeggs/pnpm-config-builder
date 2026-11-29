@@ -14,6 +14,10 @@
 #                    private key (for example APP_PRIVATE_KEY)
 #
 # If you set sync.commit.messagePath, change COMMIT_MESSAGE_PATH below to match.
+#
+# The commit lands on main through createCommitOnBranch, as the App. If main
+# has branch protection or a ruleset (required reviews, required checks), the
+# App must be on its bypass list, or the commit step fails.
 # Release flow assumed: the changesets release PR from changeset-release/main.
 name: Catalog Sync
 
@@ -36,8 +40,10 @@ permissions:
 jobs:
   catalog-sync:
     # Fork PRs get no secrets, so the App-token step could not mint a token.
-    # The head-branch check narrows the job to the changesets release PR, the
-    # only PR whose manifests carry the next release versions.
+    # The head-branch check narrows the job to the changesets release PR: it is
+    # the trigger, not the tree. The job checks out main, reads the release
+    # plan from main's pending changesets, and commits the sync to main, so
+    # the release PR regenerates with the synced catalog.
     if: >-
       github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository &&
        github.head_ref == 'changeset-release/main')
@@ -95,9 +101,13 @@ jobs:
           #
           # `drift` is true when any section has status "findings". Both outputs
           # come from the JSON, never from the check step's exit status.
+          #
+          # jq prints nothing for an empty file, so anything but `true` is false.
           report="$RUNNER_TEMP/catalog-check.json"
-          evaluated=$(jq -r '.evaluated // false' "$report" 2>/dev/null || echo false)
-          drift=$(jq -r '[.sections[]? | select(.status == "findings")] | length > 0' "$report" 2>/dev/null || echo false)
+          evaluated=$(jq -r '.evaluated == true' "$report" 2>/dev/null || true)
+          drift=$(jq -r '[.sections[]? | select(.status == "findings")] | length > 0' "$report" 2>/dev/null || true)
+          [ "$evaluated" = "true" ] || evaluated=false
+          [ "$drift" = "true" ] || drift=false
           echo "evaluated=$evaluated" >> "$GITHUB_OUTPUT"
           echo "drift=$drift" >> "$GITHUB_OUTPUT"
 
@@ -146,19 +156,22 @@ jobs:
           # GitHub signs commits it creates for the caller, so they land verified.
 
           # Stage exactly the paths this job owns: the config literal and the
-          # changesets. The commit-message file is gitignored.
+          # changesets. The commit-message file is gitignored. `--no-renames` on
+          # both diffs: a floors run that deletes one breaking-floor changeset
+          # and writes another reads as a rename otherwise, and the old path
+          # would never reach `deletions`.
           git add -A -- '<PLUGIN_DIR>/<CONFIG_PATH>' .changeset
 
           additions='[]'
           while IFS= read -r -d '' path; do
             additions=$(jq -c --arg path "$path" --arg contents "$(base64 -w0 <"$path")" \
               '. + [{path: $path, contents: $contents}]' <<<"$additions")
-          done < <(git diff --cached --name-only -z --diff-filter=d)
+          done < <(git diff --cached --no-renames --name-only -z --diff-filter=d)
 
           deletions='[]'
           while IFS= read -r -d '' path; do
             deletions=$(jq -c --arg path "$path" '. + [{path: $path}]' <<<"$deletions")
-          done < <(git diff --cached --name-only -z --diff-filter=D)
+          done < <(git diff --cached --no-renames --name-only -z --diff-filter=D)
 
           if [ "$additions" = '[]' ] && [ "$deletions" = '[]' ]; then
             echo "::notice::Nothing staged"
@@ -204,9 +217,11 @@ jobs:
           echo "commit-url=$commit_url" >> "$GITHUB_OUTPUT"
 
       - name: Report the catalog check run
-        # `always()`, and ONE call that both creates and concludes the run: a run
-        # created early and completed late hangs `in_progress` when the job dies.
-        if: always()
+        # `!cancelled()` (runs after a failed step, not after a cancel, which
+        # also kills a superseded run under the concurrency group), and ONE call
+        # that both creates and concludes the run: a run created early and
+        # completed late hangs `in_progress` when the job dies.
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -229,7 +244,7 @@ jobs:
           if [ "${EVALUATED:-false}" != "true" ]; then
             conclusion=failure
             title="Catalog check could not be evaluated"
-            summary="At least one section of \`sync --check\` errored, so the catalog was neither confirmed nor repaired. This is not drift: fix the cause (registry or auth, a pending changeset, the release plan, the config) and rerun. See the run log."
+            summary="\`sync --check\` did not produce an evaluated report: a setup step failed before it ran (the App token, the checkout, the install), or a section or the config errored. The catalog was neither confirmed nor repaired. This is not drift: fix the cause (token or install, registry or auth, a pending changeset, the release plan, the config) and rerun. See the run log."
           elif [ "${DRIFT:-false}" != "true" ]; then
             conclusion=success
             title="Catalog is up to date"

@@ -170,7 +170,7 @@ file list them.
   `git status --porcelain` (not `git diff`, which misses an untracked first
   changeset), build, commit through the GraphQL `createCommitOnBranch`
   mutation with an App token so the commit is signed, then write the
-  `Catalog Sync` check run once, in an `always()` step, with its conclusion
+  `Catalog Sync` check run once, in an `if: ${{ !cancelled() }}` step, with its conclusion
   already decided. The workflow branches on the JSON `evaluated` and `drift`
   outputs (drift is any section with status `findings`), not on the check's
   exit: exit 1 means either a finding or a section that could not be
@@ -179,8 +179,12 @@ file list them.
   drift was real at that ref, and a rerun once the sync commit is in the
   branch goes green. The check calls the CLI through `pnpm exec` so stdout is
   exactly the JSON document. If you set `sync.commit.messagePath`, change
-  `COMMIT_MESSAGE_PATH` in the commit step to match. The App needs
-  `contents: write` on the repository; add your own runtime setup and test
+  `COMMIT_MESSAGE_PATH` in the commit step to match. The job is triggered by
+  the release PR but checks out `main` and commits the sync to `main`. The App
+  needs `contents: write` on the repository, and if `main` has branch
+  protection or a ruleset the App must be on its bypass list, or
+  `createCommitOnBranch` is refused. Both staged-file diffs pass
+  `--no-renames`, so a replaced breaking-floor changeset is deleted, not kept; add your own runtime setup and test
   steps where the template marks them.
 - **Pre-push gate.** Skips in CI, builds the plugin through turbo (the gate
   reads the built pnpmfile), then runs

@@ -15,14 +15,19 @@
 # the CLI directly: the check gate and --local are mutually exclusive, so
 # routing it through the check script is a usage error (exit 64).
 
-# CI runs the same gate through the Catalog Sync workflow.
-if [ -n "${CI:-}" ]; then
-	exit 0
-fi
+# The body runs in a subshell, so its `exit 0`, `set -e` and `cd` stay inside
+# it when this is pasted into an existing hook; `|| exit $?` still fails the
+# push when the gate fails.
+(
+	# CI runs the same gate through the Catalog Sync workflow.
+	if [ -n "${CI:-}" ]; then
+		exit 0
+	fi
 
-set -e
+	set -e
 
-pnpm exec turbo run build --filter="<PLUGIN_PACKAGE>"
+	pnpm exec turbo run build --filter="<PLUGIN_PACKAGE>"
 
-cd "<PLUGIN_DIR>"
-pnpm exec rolldown-pnpm-config sync --local "<CONFIG_PATH>"
+	cd "<PLUGIN_DIR>"
+	pnpm exec rolldown-pnpm-config sync --local "<CONFIG_PATH>"
+) || exit $?
