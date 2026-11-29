@@ -11,7 +11,7 @@ const pkgRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const built = join(pkgRoot, "dist", "prod", "npm", "pkg");
 const sourceSkills = join(pkgRoot, "skills");
 const SKILLS = ["rolldown-pnpm-config"];
-const REFERENCES = ["wiring.md", "catalogs.md", "sync.md"];
+const REFERENCES = ["wiring.md", "catalogs.md", "options.md", "sync.md"];
 const ASSETS = ["catalog-sync.yml", "pre-push.sh"];
 const hasBuild = existsSync(built);
 if (!hasBuild) {
