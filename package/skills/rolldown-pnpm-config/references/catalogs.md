@@ -1,8 +1,3 @@
----
-name: rolldown-pnpm-config-catalogs
-description: Use when adding, editing or consuming a catalog served by a rolldown-pnpm-config plugin, writing catalog specifiers in a package.json, adding imports to a config-dependency plugin, or when pnpm:export keeps entries in pnpm-workspace.yaml that the plugin no longer manages.
----
-
 # Catalog rules for a rolldown-pnpm-config plugin
 
 Follow these rules whenever you touch the `catalogs` of a

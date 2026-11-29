@@ -1,8 +1,3 @@
----
-name: rolldown-pnpm-config-wiring
-description: Use when adding a pnpm config-dependency plugin built with rolldown-pnpm-config to a repository, laying out its package, adding the pnpm:up, pnpm:preview, pnpm:export, catalog:sync and catalog:check aliases, writing the sync block of PnpmConfigPlugin, or wiring the Catalog Sync workflow and the pre-push gate.
----
-
 # Wiring a rolldown-pnpm-config plugin
 
 A config-dependency plugin is one workspace package that builds a
@@ -10,9 +5,8 @@ self-contained `pnpmfile.mjs`. pnpm installs it as a config dependency and
 calls its `updateConfig` hook. The CLI (`rolldown-pnpm-config`) edits the
 plugin's config in place and gates the catalog in CI and on push.
 
-For the rules that govern the catalogs themselves, load
-`rolldown-pnpm-config-catalogs`. For running and reading `sync`, load
-`rolldown-pnpm-config-sync`.
+The rules for the catalogs themselves are in the catalogs reference; running
+and reading `sync` is in the sync reference.
 
 ## Package layout
 
@@ -21,7 +15,7 @@ Lay the plugin package out like this (built with `effected package build`):
 | Path | Holds |
 | --- | --- |
 | `lib/configs/pnpm-config.plugin.ts` | The `PnpmConfigPlugin({...})` call, `export default` |
-| `src/pnpmfile.ts` | Re-exports `hooks` from `rolldown-pnpm-config/virtual/pnpmfile` |
+| `src/pnpmfile.ts` | `export { hooks } from "rolldown-pnpm-config/virtual/pnpmfile";` |
 | `src/index.ts` | Optional programmatic reads over `rolldown-pnpm-config/virtual/catalogs` |
 | `types/refs.d.ts` | `/// <reference types="rolldown-pnpm-config/virtual" />` |
 | `effected.toml` | The build, below |
@@ -61,25 +55,26 @@ const plugin: ReturnType<typeof PnpmConfigPlugin> = PnpmConfigPlugin({
 export default plugin;
 ```
 
-`src/pnpmfile.ts` passes the generated hook through:
+`src/pnpmfile.ts` re-exports the generated hook, nothing more:
 
 ```ts
-import { hooks as generated } from "rolldown-pnpm-config/virtual/pnpmfile";
-
-export const hooks = {
-  updateConfig(config: Record<string, unknown>) {
-    return generated.updateConfig(config as never);
-  },
-};
+export { hooks } from "rolldown-pnpm-config/virtual/pnpmfile";
 ```
+
+Wrap it only when the package also exports its own typed `hooks` (a
+`PnpmConfig` interface for `catalogs` as a plain record); the wrapper must
+still call the generated `updateConfig` unchanged.
 
 Rules:
 
 - Keep `private: true` in source. Publishability is
   `publishConfig.access: "public"`; the build sets `private` from it.
 - Add `rolldown-pnpm-config` as a devDependency of the plugin package. That
-  is also what links these skills: pnpm finds skills in every workspace
-  project's direct dependencies.
+  is also what links this skill: during install pnpm looks for skills in the
+  direct dependencies of every workspace project, counting only the
+  dependency groups the install includes, so `pnpm install --prod` skips a
+  devDependency's skills. Packages whose skills await approval are listed
+  after the install.
 - The build is `dist/prod/npm/pkg/`; the loose `pnpmfile.mjs` lands at
   `dist/prod/npm/pkg/pnpmfile.mjs`, which is the default `sync.local.pnpmfile`.
 - Under plain rolldown or tsdown the `PnpmConfigPlugin(...)` call sits in the
@@ -157,14 +152,14 @@ Every field the CLI reads. Unknown keys are rejected, and a config with no
 - `sync` is CLI-only. It never reaches the pnpmfile, and `local.sync` is not
   allowed.
 
-## Templates
+## Workflow and hook templates
 
-The wiring skill ships a `templates/` directory beside this file with the
-Catalog Sync workflow (`catalog-sync.yml`) and the pre-push gate
-(`pre-push.sh`). Copy each into the repository and replace every placeholder
-(the plugin's package name, the config path, the App's client id and key
-secret names). If `templates/` is not there, the installed
-`rolldown-pnpm-config` predates them; follow the shape below.
+The skill's `assets/` directory (beside `SKILL.md`) holds the Catalog Sync
+workflow (`catalog-sync.yml`) and the pre-push gate (`pre-push.sh`). Copy each
+into the repository and replace every placeholder (the plugin's package name,
+the config path, the App's client id and key secret names). If `assets/` is
+not there, the installed `rolldown-pnpm-config` predates them; follow the
+shape below.
 
 - **Catalog Sync workflow.** Runs on the changesets release PR
   (`changeset-release/main`). Order: `catalog:check` with

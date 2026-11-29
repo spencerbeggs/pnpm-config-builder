@@ -1,14 +1,9 @@
----
-name: rolldown-pnpm-config-sync
-description: Use when running or reading rolldown-pnpm-config sync, sync --check or sync --local (or the catalog:sync and catalog:check aliases), when the pre-push catalog gate blocks a push, or when the Catalog Sync check on a release PR is red.
----
-
 # Operating `rolldown-pnpm-config sync`
 
 `sync` keeps the plugin's own catalog (`sync.catalog`) at the versions the
 next release will publish, and records every move in a running-list
-changeset. It reads the `sync` block of the config; see
-`rolldown-pnpm-config-wiring` for the fields.
+changeset. It reads the `sync` block of the config; the wiring reference
+lists the fields.
 
 ```sh
 rolldown-pnpm-config sync [config] [--check | --local] [--format json]
@@ -47,7 +42,9 @@ Exit 1 does not mean drift. Read the report or the JSON before acting.
 
 ## Reading `--format json`
 
-The gates print one single-line JSON document on stdout, in every outcome (wrapped here):
+The gates print one single-line JSON document on stdout in every outcome
+but one: `--check --local` is a usage error (exit 64) that prints nothing on
+stdout. The document, wrapped here:
 
 ```json
 {"command":"sync","mode":"check","evaluated":true,"sections":[
@@ -65,11 +62,16 @@ The gates print one single-line JSON document on stdout, in every outcome (wrapp
 - `evaluated` is `false` when any section is `error`. Branch on it first:
   never report drift, and never run a remedy, for an unevaluated run. Fix the
   cause and rerun.
-- A config that cannot be read at all prints
-  `{"command":"sync","mode":"check","evaluated":false,"sections":[],"error":{"kind":"...","message":"..."}}`.
+- A config that cannot be found, read or decoded prints
+  `{"command":"sync","mode":"check","evaluated":false,"sections":[],"error":{"kind":"...","message":"..."}}`
+  (`mode` is `"check"` or `"local"`). `kind` is the failure's tag, such as
+  `SyncConfigError` (no or an invalid `sync` block, exit 64) or
+  `UpgradeError` (the config file cannot be read, exit 1).
 - Plain `sync --format json` prints
-  `{"command":"sync","mode":"write","moves":[...],"ripples":[...],"membership":{...},"wrote":true,"listWritten":true}`,
-  or `wrote: false` with an `error` on failure.
+  `{"command":"sync","mode":"write","moves":[...],"ripples":[...],"membership":{...},"wrote":true,"listWritten":true}`.
+  Branch on the presence of `error`: with `error` the run failed and wrote
+  nothing; `wrote: false` without `error` means the catalog was already
+  current and nothing needed writing.
 
 The text view prints only failing sections: a heading, the rows, then the
 remedy. An `error` section is headed "could not be evaluated (`<kind>`, not a
@@ -97,7 +99,10 @@ catalog the config does not declare), `changeset` (a pending changeset will
 not parse), `peer-strategy`, `ReleasePlanError`, `SyncWorkspaceError` (no
 `pnpm-workspace.yaml`, a bad glob, or no publishable member while the catalog
 names some: check `publishConfig.access`), `LocalGateError` (the built
-pnpmfile cannot be evaluated).
+pnpmfile cannot be evaluated), `UpgradeError` (the running list or the config
+cannot be read, in `running-list` or `ripples`). Any other kind in `export`
+(a `PlatformError`, a YAML parse failure) means `pnpm-workspace.yaml` or the
+plugin's `package.json` cannot be read or parsed.
 
 ## Why `--local` skips the sync catalog
 
