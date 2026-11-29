@@ -125,14 +125,28 @@ describe("applyLocalDirective union default", () => {
 		).toEqual(["a", "c", "b"]);
 	});
 
-	it("dedupes object entries regardless of key order", () => {
-		const out = applyLocalDirective(
-			[{ os: ["x"], cpu: ["y"] }],
-			undefined,
-			[{ cpu: ["y"], os: ["x"] }],
-			"supportedArchitectures",
-		);
-		expect(out).toHaveLength(1);
+	it("unions record fields per key in the runtime's ordering", () => {
+		expect(applyLocalDirective({ os: ["a"] }, undefined, { os: ["b"] }, "supportedArchitectures")).toEqual({
+			os: ["a", "b"],
+		});
+		expect(
+			applyLocalDirective(
+				{ os: ["current", "linux"] },
+				undefined,
+				{ os: ["darwin"], cpu: ["x64"] },
+				"supportedArchitectures",
+			),
+		).toEqual({ cpu: ["x64"], os: ["current", "darwin", "linux"] });
+	});
+
+	it("difference removes the entry from the kept file entries too", () => {
+		const d = { strategy: "difference", value: ["X"] };
+		expect(applyLocalDirective(["a"], d, ["X", "b"], "minimumReleaseAgeExclude")).toEqual(["a", "b"]);
+		expect(applyLocalDirective(["a", "X"], d, ["X"], "minimumReleaseAgeExclude")).toEqual(["a"]);
+	});
+
+	it("unions a bare local value with the file (managed, directive, file)", () => {
+		expect(applyLocalDirective(["a"], ["c"], ["b"], "minimumReleaseAgeExclude")).toEqual(["c", "b"]);
 	});
 
 	it("leaves a scalar field unaffected", () => {

@@ -1,5 +1,6 @@
 import { Array as Arr, Predicate } from "effect";
 import { FIELD_REGISTRY } from "../registry.js";
+import { unionRecord } from "../runtime/strategies/arrays.js";
 
 /** Default protocols whose existing-file override entries are preserved. @internal */
 export const DEFAULT_PRESERVE: readonly string[] = ["file", "link", "workspace", "portal"];
@@ -48,6 +49,18 @@ function combine(managed: unknown, value: unknown, strategy: "union" | "differen
 	return out;
 }
 
+/** Union the file's value into `value`; records of string arrays union per key, as the runtime does. */
+function unionFile(value: unknown, parsed: unknown): unknown {
+	if (
+		Predicate.isObject(parsed) &&
+		!Array.isArray(parsed) &&
+		(value === undefined || (Predicate.isObject(value) && !Array.isArray(value)))
+	) {
+		return unionRecord((value ?? {}) as Record<string, readonly string[]>, parsed as Record<string, readonly string[]>);
+	}
+	return combine(value, parsed, "union");
+}
+
 /**
  * Compute the effective value of one field from the managed value, the
  * `config.local[field]` directive (or bare value / undefined), and the parsed
@@ -76,9 +89,14 @@ export function applyLocalDirective(managed: unknown, raw: unknown, parsed: unkn
 		result = managed; // passthrough (rewrite, or default preserve only)
 	}
 
-	// 1b. union fields keep the existing file's entries (managed, directive, then file)
+	// 1b. union fields keep the existing file's entries. A difference subtracts from
+	// (managed ∪ file), so a subtracted entry does not reappear from the file.
 	if (UNION_EXPORT_FIELDS.has(field) && directive.strategy !== "rewrite" && parsed !== undefined) {
-		result = combine(result, parsed, "union");
+		if (directive.strategy === "difference" && directive.value !== undefined) {
+			result = combine(unionFile(managed, parsed), directive.value, "difference");
+		} else {
+			result = unionFile(result, parsed);
+		}
 	}
 
 	// 2. preserve (overrides only)

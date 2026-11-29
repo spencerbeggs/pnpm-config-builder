@@ -21,21 +21,36 @@ export const arrayUnion: Strategy = (base, local) => ({
 });
 
 /**
- * Per-axis union of a record of string arrays; drops empty axes. Quiet.
+ * Per-axis union of two records of string arrays, sorted by key; drops empty
+ * axes. Shared by the strategy and by `export`'s keep-the-file merge.
  *
  * @internal
  */
-export const arrayRecordUnion: Strategy = (base, local) => {
-	const managed = (base ?? {}) as Record<string, readonly string[] | undefined>;
-	const child = (local ?? {}) as Record<string, readonly string[] | undefined>;
+export function unionRecord(
+	managed: Record<string, readonly string[] | undefined>,
+	child: Record<string, readonly string[] | undefined>,
+): Record<string, string[]> {
 	const keys = new Set([...Object.keys(managed), ...Object.keys(child)]);
 	const result: Record<string, string[]> = {};
 	for (const key of [...keys].sort(byCodeUnit)) {
 		const merged = unionSort(managed[key] ?? [], child[key]);
 		if (merged.length > 0) result[key] = merged;
 	}
-	return { merged: result, divergences: [] };
-};
+	return result;
+}
+
+/**
+ * Per-axis union of a record of string arrays; drops empty axes. Quiet.
+ *
+ * @internal
+ */
+export const arrayRecordUnion: Strategy = (base, local) => ({
+	merged: unionRecord(
+		(base ?? {}) as Record<string, readonly string[] | undefined>,
+		(local ?? {}) as Record<string, readonly string[] | undefined>,
+	),
+	divergences: [],
+});
 
 /**
  * A settings section with list and scalar keys (`audit`, `update`): a key whose
