@@ -327,7 +327,11 @@ function driftRow(row: CheckDriftRow): string {
 	return `  ${row.catalog}.${row.pkg}  ${move}  (${row.source})`;
 }
 
-/** Versions: the upgrade's own check, a dry run scoped to the sync catalog. */
+/**
+ * Versions: the upgrade's own check, a dry run scoped to the sync catalog.
+ * Also returns the rows the upgrade would move (none when it errored), which
+ * the ripples section lays over the config.
+ */
 function versionsSection(
 	opts: { configFile: string; resolver: Resolver; workspaceResolver: WorkspaceResolver },
 	sync: ResolvedSync,
@@ -340,15 +344,16 @@ function versionsSection(
 		dryRun: true,
 	}).pipe(
 		Effect.result,
-		Effect.map((result): SectionResult => {
+		Effect.map((result): { section: SectionResult; changed: readonly CheckDriftRow[] } => {
 			// `checkJsonOutcome` decides what counts as a resolution failure, so the
 			// two gates can never disagree about it.
 			const { failure } = checkJsonOutcome(result);
 			if (failure !== undefined) {
-				return { section: "versions", status: "error", kind: failure.kind ?? "resolution", message: failure.message };
+				const kind = failure.kind ?? "resolution";
+				return { section: { section: "versions", status: "error", kind, message: failure.message }, changed: [] };
 			}
 			const changed = Result.isSuccess(result) ? result.success.changed : [];
-			return findings("versions", changed.map(driftRow), syncRemedy(opts.configFile));
+			return { section: findings("versions", changed.map(driftRow), syncRemedy(opts.configFile)), changed };
 		}),
 	);
 }
@@ -402,14 +407,30 @@ function runningListSection(configFile: string, rootDir: string, sync: ResolvedS
 	);
 }
 
-/** Ripples: entries behind the version the release plan would release, which the upgrade cannot see. */
-function ripplesSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+/**
+ * Ripples: entries behind the version the release plan would release, which
+ * the upgrade cannot see.
+ *
+ * @remarks
+ * Write mode looks for ripples after the upgrade has run, so `upgraded` (the
+ * versions section's drift rows) is laid over the config first: a package the
+ * upgrade moves is a versions row, never a ripple too. When versions errored,
+ * `upgraded` is empty and the list is unfiltered. With `floors: true`, the
+ * targets come from the plan before any floor is raised (write mode raises
+ * floors first), so a row can differ from what a sync would write.
+ */
+function ripplesSection(configFile: string, rootDir: string, sync: ResolvedSync, upgraded: readonly CheckDriftRow[]) {
 	return evaluate(
 		"ripples",
 		Effect.gen(function* () {
 			const plan = yield* readReleasePlan(rootDir);
 			const { entries } = yield* readCatalogSource(configFile, sync.catalog);
-			const ripples = yield* rippleMismatches(entries, plan);
+			const moved = new Map(upgraded.map((row) => [`${row.catalog}\0${row.pkg}`, row.to]));
+			const afterUpgrade = entries.map((entry) => {
+				const to = moved.get(`${entry.catalog}\0${entry.pkg}`);
+				return to === undefined ? entry : { ...entry, currentRange: to };
+			});
+			const ripples = yield* rippleMismatches(afterUpgrade, plan);
 			const rows = ripples.map((r) => `  ${r.catalog}.${r.pkg}  ${r.from} -> ${r.to}`);
 			return findings("ripples", rows, syncRemedy(configFile));
 		}),
@@ -474,13 +495,14 @@ export const runSyncCheck = Effect.fn("Sync.runSyncCheck")(function* (opts: {
 }): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
 	const file = opts.configFile;
 	const { sync, rootDir } = yield* gateContext(file);
-	const sections = yield* Effect.all([
-		versionsSection(opts, sync),
+	const versions = yield* versionsSection(opts, sync);
+	const rest = yield* Effect.all([
 		membershipSection(file, rootDir, sync),
 		...(sync.floors ? [floorsSection(file, rootDir)] : []),
 		runningListSection(file, rootDir, sync),
-		ripplesSection(file, rootDir, sync),
+		ripplesSection(file, rootDir, sync, versions.changed),
 	]);
+	const sections = [versions.section, ...rest];
 	return checkDoc("check", sections);
 });
 

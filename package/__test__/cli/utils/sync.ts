@@ -135,3 +135,13 @@ export function writeBuiltPnpmfile(root: string, catalogs: Record<string, Record
 		"utf8",
 	);
 }
+
+/** A publishable workspace member at `packages/<dir>` that no catalog names: a membership gap. */
+export function addPublishableMember(root: string, dir: string, name: string): void {
+	mkdirSync(join(root, "packages", dir), { recursive: true });
+	writeFileSync(
+		join(root, "packages", dir, "package.json"),
+		`${JSON.stringify({ name, version: "1.0.0", publishConfig: { access: "public" } }, null, 2)}\n`,
+		"utf8",
+	);
+}

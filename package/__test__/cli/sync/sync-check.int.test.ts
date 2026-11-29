@@ -9,7 +9,7 @@ import { makeWorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
 import { provideNodeFs } from "../utils/fs.js";
 import type { StubSpec } from "../utils/stub-resolver.js";
 import { makeStubResolver, stubResolverLayer } from "../utils/stub-resolver.js";
-import { SYNC_CONFIG_PATH, configSource, scratch, syncCli, treeHash } from "../utils/sync.js";
+import { SYNC_CONFIG_PATH, addPublishableMember, configSource, scratch, syncCli, treeHash } from "../utils/sync.js";
 
 // `@x/b` is a 0.x dependent with a `workspace:^` peer on `@x/a`, so its patch crosses a breaking floor.
 const FLOORS_FIXTURE = fileURLToPath(new URL("../fixtures/sync/write-floors/", import.meta.url));
@@ -46,9 +46,12 @@ describe("sync --check", () => {
 		}).pipe(provideNodeFs),
 	);
 
-	it.effect("drift plus a membership gap: both are findings, exit 1, reported in section order", () =>
+	// `@x/a` has a changeset (an upgrade move); `@x/b` is bumped only by the plan
+	// (a genuine ripple); `@x/c` is publishable and uncatalogued (a membership gap).
+	it.effect("drift, a membership gap and a ripple: all findings, exit 1, reported in section order", () =>
 		Effect.gen(function* () {
-			const root = scratch(configSource({ withB: false }));
+			const root = scratch(configSource());
+			addPublishableMember(root, "c", "@x/c");
 			const doc = yield* check(root);
 			expect(doc.evaluated).toBe(true);
 			expect(doc.sections.map((s) => s.section)).toEqual(["versions", "membership", "running-list", "ripples"]);
@@ -58,8 +61,13 @@ describe("sync --check", () => {
 				`rolldown-pnpm-config sync ${join(root, SYNC_CONFIG_PATH)}`,
 			);
 			const membership = sectionOf(doc.sections, "membership");
-			expect(membership).toMatchObject({ status: "findings", rows: ["  - @x/b"] });
+			expect(membership).toMatchObject({ status: "findings", rows: ["  - @x/c"] });
 			expect(membership?.status === "findings" && membership.remedy).toContain('`source: "workspace"`');
+			// The upgrade's move is a versions row only, never a ripple too.
+			expect(sectionOf(doc.sections, "ripples")).toMatchObject({
+				status: "findings",
+				rows: ["  x.@x/b  ^1.0.0 -> ^1.0.1"],
+			});
 			expect(syncCheckExit(doc)).toBe(1);
 
 			const { exit, code, stdout } = yield* syncCli([join(root, SYNC_CONFIG_PATH), "--check"]);
@@ -70,6 +78,15 @@ describe("sync --check", () => {
 			);
 			expect(order.every((at) => at >= 0)).toBe(true);
 			expect([...order].sort((a, b) => a - b)).toEqual(order);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("a workspace move alone is a versions row and no ripple", () =>
+		Effect.gen(function* () {
+			const root = scratch(configSource({ withB: false }));
+			const doc = yield* check(root);
+			expect(sectionOf(doc.sections, "versions")).toMatchObject({ status: "findings" });
+			expect(sectionOf(doc.sections, "ripples")).toEqual({ section: "ripples", status: "ok" });
 		}).pipe(provideNodeFs),
 	);
 
