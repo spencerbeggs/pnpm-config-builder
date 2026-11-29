@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:10:41Z
+  at: 2026-11-29T06:40:01Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: c555982558d16f36
+    body: 1c767ae3834f1ca0
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -145,7 +145,7 @@ settings of the [sync command](sync-command.md):[^define-plugin]
 - `local?: { pnpmfile?, catalogs? }` — for `--local`: the built pnpmfile
   (default `dist/prod/npm/pkg/pnpmfile.mjs`) and the catalogs compared with
   `pnpm-workspace.yaml` (default every served catalog except the sync
-  catalog and its `:peers` twin).
+  catalog and its derived `:peers` and `:exact` twins).
 
 Unknown keys are rejected, and a config with no `sync` block, or one the
 CLI cannot read a `PnpmConfigPlugin(...)` call from, fails the command as a

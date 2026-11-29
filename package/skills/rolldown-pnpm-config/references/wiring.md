@@ -143,7 +143,7 @@ Every field the CLI reads. Unknown keys are rejected, and a config with no
 | `commit.messagePath` | `.changeset/catalog-sync.commit.txt` | Where the commit message is written |
 | `floors` | `false` | Also raise and check breaking-floor changesets (`.changeset/breaking-floor-*.md`) |
 | `local.pnpmfile` | `dist/prod/npm/pkg/pnpmfile.mjs` | The built pnpmfile `--local` imports, relative to the plugin package |
-| `local.catalogs` | every served catalog except `<catalog>` and `<catalog>:peers` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
+| `local.catalogs` | every served catalog except `<catalog>`, `<catalog>:peers` and `<catalog>:exact` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
 
 - A member is publishable when its `publishConfig.access` is `"public"`;
   `private` is never read.

@@ -15,8 +15,9 @@ import { CLI_VERSION } from "./version.js";
  * kit reads it from when `env.stderrIsTerminal` is omitted.
  *
  * The registry resolver is provided here, at the edge, so a test drives the
- * same command tree against a stub resolver. It spawns `pnpm view` through the
- * platform's `ChildProcessSpawner`, reads pnpm's settings from
+ * same command tree against a stub resolver. It reads the registry through
+ * `@effected/npm`'s `NpmRegistry` (npmrc routing, auth, proxy and CA settings
+ * as pnpm applies them), reads pnpm's settings from
  * `process.cwd()` / `process.env` / `process.platform`, and takes `FileSystem`
  * and `Path` from `NodeServices.layer`, provided by `main`.
  *

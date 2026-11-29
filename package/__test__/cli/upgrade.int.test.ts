@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
 import { TestClock } from "effect/testing";
@@ -407,6 +407,31 @@ export const plugin = PnpmConfigPlugin({
 			const out = yield* runUpgrade({ file, resolver: allResolve });
 			expect(out.updated).toBe(2);
 			expect(readFileSync(file, "utf8")).toContain('typescript: "^5.9.3"');
+		}).pipe(provideNodeFs),
+	);
+});
+
+describe("runUpgrade (file encoding)", () => {
+	it.effect("keeps a leading UTF-8 byte order mark through the rewrite", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(`﻿${SOURCE}`);
+			const out = yield* runUpgrade({ file, resolver });
+			const bytes = readFileSync(file);
+			expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+			expect(bytes.toString("utf8")).toContain('typescript: "^5.9.3"');
+			expect(out.updated).toBe(2);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("refuses a config that is not valid UTF-8 rather than rewriting it with replacement characters", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(SOURCE);
+			const original = Buffer.concat([readFileSync(file), Buffer.from([0x2f, 0x2f, 0x20, 0xff, 0x0a])]);
+			writeFileSync(file, original);
+			const exit = yield* Effect.exit(runUpgrade({ file, resolver }));
+			expect(Exit.isFailure(exit)).toBe(true);
+			expect(failureText(exit)).toContain(`Cannot read ${file}`);
+			expect(readFileSync(file).equals(original)).toBe(true);
 		}).pipe(provideNodeFs),
 	);
 });

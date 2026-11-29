@@ -6,7 +6,7 @@ changeset. It reads the `sync` block of the config; the wiring reference
 lists the fields.
 
 ```sh
-rolldown-pnpm-config sync [config] [--check | --local] [--format json]
+rolldown-pnpm-config sync [config] [--check | --local] [--floors-only] [--format json]
 ```
 
 `config` defaults to the single top-level `.ts` file in the current directory
@@ -19,8 +19,11 @@ that calls `PnpmConfigPlugin(...)`.
 | `sync` | yes | registry | membership refusal, then the write | the Catalog Sync workflow; you only when the user asks |
 | `sync --check` | never | registry | `versions`, `membership`, `floors` (only with `sync.floors: true`), `running-list`, `ripples` | the Catalog Sync workflow, as its gate |
 | `sync --local` | never | none | `membership`, `export` | the pre-push hook; safe for you to run |
+| `sync --floors-only` | yes | none | the floors step alone: write or delete `.changeset/breaking-floor-*.md` | a floors script or hook; needs `sync.floors: true` |
+| `sync --check --floors-only` | never | none | `floors` | a floors gate; safe for you to run |
 
-`--check` and `--local` together are a usage error. Every gate section is
+`--check` and `--local` together are a usage error, and so is
+`--floors-only` with `--local`. Every gate section is
 evaluated; none stops the others.
 
 What plain `sync` does, in order: refuse if a publishable member is missing
@@ -36,7 +39,7 @@ nothing moved); write the commit message to `sync.commit.messagePath`.
 | --- | --- |
 | 0 | every section ok, or the write succeeded |
 | 1 | a finding, a section that could not be evaluated, or a failed write (membership, release plan, upgrade, workspace) |
-| 64 | usage: `--check --local`; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block |
+| 64 | usage: `--check --local` or `--floors-only --local`; `--floors-only` with `sync.floors` off; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block |
 
 Exit 1 does not mean drift. Read the report or the JSON before acting.
 
@@ -113,7 +116,8 @@ plugin's `package.json` cannot be read or parsed.
 ## Why `--local` skips the sync catalog
 
 By default `--local` compares every catalog the built pnpmfile serves except
-`sync.catalog` and `<sync.catalog>:peers`. The workflow's sync commits only
+`sync.catalog` and its derived `<sync.catalog>:peers` and
+`<sync.catalog>:exact` twins. The workflow's sync commits only
 the config literal and the changesets; it never re-exports
 `pnpm-workspace.yaml`, because `pnpm:export` is run by the user only. The
 yaml's copy of the sync catalog therefore lags by design, and comparing it

@@ -40,13 +40,15 @@ export function readServedCatalogs(pnpmfilePath: string): Effect.Effect<ServedCa
 /**
  * The catalogs the export writes into this repo's own workspace file: an
  * explicit `local.catalogs` wins, otherwise every served catalog except the
- * sync catalog and its `:peers` sibling.
+ * sync catalog and its derived `:peers` and `:exact` siblings, which lag it
+ * between releases in exactly the same way.
  *
  * @internal
  */
 export function exportedCatalogNames(served: ServedCatalogs, sync: ResolvedSync): readonly string[] {
 	if (sync.localCatalogs !== undefined) return sync.localCatalogs;
-	return Object.keys(served).filter((name) => name !== sync.catalog && name !== `${sync.catalog}:peers`);
+	const managed = new Set([sync.catalog, `${sync.catalog}:peers`, `${sync.catalog}:exact`]);
+	return Object.keys(served).filter((name) => !managed.has(name));
 }
 
 /**

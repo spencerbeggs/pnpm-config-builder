@@ -81,6 +81,24 @@ describe("sync --check", () => {
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("the CLI's remedy names the config relative to the working directory, never the absolute path", () =>
+		Effect.gen(function* () {
+			const root = scratch(configSource({ withB: false }));
+			const { code, stdout } = yield* syncCli(
+				[join(root, SYNC_CONFIG_PATH), "--check", "--format", "json"],
+				stubResolverLayer({}),
+				root,
+			);
+			expect(code).toBe(1);
+			const doc = JSON.parse(stdout) as { sections: SectionResult[] };
+			const versions = sectionOf(doc.sections, "versions");
+			expect(versions?.status === "findings" && versions.remedy).toBe(
+				`Run \`rolldown-pnpm-config sync ${SYNC_CONFIG_PATH}\`.`,
+			);
+			expect(stdout).not.toContain(root);
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("a workspace move alone is a versions row and no ripple", () =>
 		Effect.gen(function* () {
 			const root = scratch(configSource({ withB: false }));

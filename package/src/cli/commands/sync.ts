@@ -5,6 +5,7 @@ import { AtomicFile } from "@effected/files";
 import { PnpmWorkspaceFile } from "@effected/pnpm";
 import { Data, Effect, FileSystem, Option, Path, Result } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { WorkingDirectory } from "../cwd.js";
 import { evaluatePluginConfig } from "../evaluate.js";
 import { failureDoc, warningDoc } from "../render/report.js";
 import { RegistryResolver } from "../resolve.js";
@@ -294,8 +295,13 @@ export interface SyncCheckDoc {
 	readonly sections: readonly SectionResult[];
 }
 
-/** The remedy for everything a plain `sync` repairs. */
-const syncRemedy = (configFile: string): string => `Run \`rolldown-pnpm-config sync ${configFile}\`.`;
+/**
+ * The remedy for everything a plain `sync` repairs. `displayFile` is the
+ * config path as the reader should type it (the command passes it relative to
+ * the working directory), never an absolute path that leaks the machine's
+ * layout into CI logs.
+ */
+const syncRemedy = (displayFile: string): string => `Run \`rolldown-pnpm-config sync ${displayFile}\`.`;
 
 /** The remedy for export drift: the export writes the yaml, the rebuild serves what it wrote. */
 const EXPORT_REMEDY = "Run `pnpm pnpm:export`, then rebuild the plugin.";
@@ -336,6 +342,7 @@ function driftRow(row: CheckDriftRow): string {
 function versionsSection(
 	opts: { configFile: string; resolver: Resolver; workspaceResolver: WorkspaceResolver },
 	sync: ResolvedSync,
+	remedy: string,
 ) {
 	return runUpgrade({
 		file: opts.configFile,
@@ -354,7 +361,7 @@ function versionsSection(
 				return { section: { section: "versions", status: "error", kind, message: failure.message }, changed: [] };
 			}
 			const changed = Result.isSuccess(result) ? result.success.changed : [];
-			return { section: findings("versions", changed.map(driftRow), syncRemedy(opts.configFile)), changed };
+			return { section: findings("versions", changed.map(driftRow), remedy), changed };
 		}),
 	);
 }
@@ -376,7 +383,7 @@ function membershipSection(configFile: string, rootDir: string, sync: ResolvedSy
 }
 
 /** Floors: the breaking-floor changesets on disk differ from the ones the plan derives. */
-function floorsSection(configFile: string, rootDir: string) {
+function floorsSection(rootDir: string, remedy: string) {
 	return evaluate(
 		"floors",
 		planFloorEdits(rootDir).pipe(
@@ -386,7 +393,7 @@ function floorsSection(configFile: string, rootDir: string) {
 					describeFloorEdits(raised, edits)
 						.split("\n")
 						.filter((line) => line !== ""),
-					syncRemedy(configFile),
+					remedy,
 				),
 			),
 		),
@@ -394,7 +401,7 @@ function floorsSection(configFile: string, rootDir: string) {
 }
 
 /** The running list: a pending list whose moves disagree with the config. Absent is in sync. */
-function runningListSection(configFile: string, rootDir: string, sync: ResolvedSync) {
+function runningListSection(configFile: string, rootDir: string, sync: ResolvedSync, remedy: string) {
 	return evaluate(
 		"running-list",
 		Effect.gen(function* () {
@@ -403,7 +410,7 @@ function runningListSection(configFile: string, rootDir: string, sync: ResolvedS
 			if (Option.isNone(existing)) return ok("running-list");
 			const { entries } = yield* readCatalogSource(configFile);
 			const stale = staleMoves(parseChangeset(existing.value), currentCatalogs(entries));
-			return findings("running-list", stale, syncRemedy(configFile));
+			return findings("running-list", stale, remedy);
 		}),
 	);
 }
@@ -420,7 +427,13 @@ function runningListSection(configFile: string, rootDir: string, sync: ResolvedS
  * targets come from the plan before any floor is raised (write mode raises
  * floors first), so a row can differ from what a sync would write.
  */
-function ripplesSection(configFile: string, rootDir: string, sync: ResolvedSync, upgraded: readonly CheckDriftRow[]) {
+function ripplesSection(
+	configFile: string,
+	rootDir: string,
+	sync: ResolvedSync,
+	upgraded: readonly CheckDriftRow[],
+	remedy: string,
+) {
 	return evaluate(
 		"ripples",
 		Effect.gen(function* () {
@@ -433,7 +446,7 @@ function ripplesSection(configFile: string, rootDir: string, sync: ResolvedSync,
 			});
 			const ripples = yield* rippleMismatches(afterUpgrade, plan);
 			const rows = ripples.map((r) => `  ${r.catalog}.${r.pkg}  ${r.from} -> ${r.to}`);
-			return findings("ripples", rows, syncRemedy(configFile));
+			return findings("ripples", rows, remedy);
 		}),
 	);
 }
@@ -491,17 +504,20 @@ function checkDoc(mode: SyncCheckDoc["mode"], sections: readonly SectionResult[]
  */
 export const runSyncCheck = Effect.fn("Sync.runSyncCheck")(function* (opts: {
 	configFile: string;
+	/** The config path the remedy names; defaults to `configFile`. */
+	displayFile?: string;
 	resolver: Resolver;
 	workspaceResolver: WorkspaceResolver;
 }): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
 	const file = opts.configFile;
+	const remedy = syncRemedy(opts.displayFile ?? file);
 	const { sync, rootDir } = yield* gateContext(file);
-	const versions = yield* versionsSection(opts, sync);
+	const versions = yield* versionsSection(opts, sync, remedy);
 	const rest = yield* Effect.all([
 		membershipSection(file, rootDir, sync),
-		...(sync.floors ? [floorsSection(file, rootDir)] : []),
-		runningListSection(file, rootDir, sync),
-		ripplesSection(file, rootDir, sync, versions.changed),
+		...(sync.floors ? [floorsSection(rootDir, remedy)] : []),
+		runningListSection(file, rootDir, sync, remedy),
+		ripplesSection(file, rootDir, sync, versions.changed, remedy),
 	]);
 	const sections = [versions.section, ...rest];
 	return checkDoc("check", sections);
@@ -527,6 +543,85 @@ export const runSyncLocal = Effect.fn("Sync.runSyncLocal")(function* (opts: {
 	const sections = yield* Effect.all([membershipSection(file, rootDir, sync), exportSection(file, rootDir, sync)]);
 	return checkDoc("local", sections);
 });
+
+/**
+ * Fail unless the `sync` block manages breaking floors: `--floors-only` on a
+ * config with `floors: false` would otherwise write or pass on files this
+ * config never asked `sync` to own.
+ */
+function requireFloors(sync: ResolvedSync, configFile: string) {
+	return sync.floors
+		? Effect.void
+		: Effect.fail(
+				new SyncConfigError({
+					message: `--floors-only needs \`sync.floors: true\` in ${configFile}; this config does not manage breaking floors`,
+				}),
+			);
+}
+
+/**
+ * What a `--floors-only` write did: the breaking-floor changesets it wrote or
+ * deleted, as paths relative to the workspace root.
+ *
+ * @internal
+ */
+export interface SyncFloorsResult {
+	readonly edits: readonly { readonly path: string; readonly deleted: boolean }[];
+}
+
+/**
+ * `sync --floors-only`: raise the breaking-floor changesets and stop. No
+ * registry, no upgrade, no running list or commit message: the floors step
+ * of {@link runSyncWrite} alone, for a repository that keeps a separate
+ * floors script or hook.
+ *
+ * @internal
+ */
+export const runSyncFloors = Effect.fn("Sync.runSyncFloors")(function* (opts: {
+	configFile: string;
+}): Effect.fn.Return<
+	SyncFloorsResult,
+	SyncConfigError | UpgradeError | ReleasePlanError,
+	FileSystem.FileSystem | Path.Path
+> {
+	const { sync, rootDir } = yield* gateContext(opts.configFile);
+	yield* requireFloors(sync, opts.configFile);
+	const { edits } = yield* planFloorEdits(rootDir);
+	yield* applyFloorEdits(rootDir, edits).pipe(
+		Effect.mapError(() => new UpgradeError({ message: `Cannot write the breaking-floor changesets in ${rootDir}` })),
+	);
+	return { edits: edits.map((edit) => ({ path: edit.path, deleted: edit.content === null })) };
+});
+
+/**
+ * `sync --check --floors-only`: the floors section of the gate alone. Offline;
+ * writes nothing.
+ *
+ * @internal
+ */
+export const runSyncFloorsCheck = Effect.fn("Sync.runSyncFloorsCheck")(function* (opts: {
+	configFile: string;
+	/** The config path the remedy names; defaults to `configFile`. */
+	displayFile?: string;
+}): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
+	const { sync, rootDir } = yield* gateContext(opts.configFile);
+	yield* requireFloors(sync, opts.configFile);
+	const display = opts.displayFile ?? opts.configFile;
+	const floors = yield* floorsSection(rootDir, `Run \`rolldown-pnpm-config sync --floors-only ${display}\`.`);
+	return checkDoc("check", [floors]);
+});
+
+/** The human view of a `--floors-only` write. @internal */
+export function syncFloorsDoc(result: SyncFloorsResult): Document {
+	if (result.edits.length === 0) return [Doc.line("Breaking floors are current; nothing written.")];
+	return [
+		Doc.line(`Updated ${Fmt.plural(result.edits.length, "breaking-floor changeset")}:`),
+		Doc.lines(
+			result.edits.map((edit) => `  ${edit.path}${edit.deleted ? "  (deleted)" : ""}`),
+			{ wrap: false },
+		),
+	];
+}
 
 /** The gate's exit code: 0 when every section is ok, 1 for any finding or error. @internal */
 export function syncCheckExit(doc: SyncCheckDoc): 0 | 1 {
@@ -645,11 +740,31 @@ const localFlag = Flag.Boolean("local").pipe(
 	Flag.withDescription("Compare the built pnpmfile's catalogs with pnpm-workspace.yaml (offline; never writes)"),
 	Flag.withDefault(false),
 );
+const floorsOnlyFlag = Flag.Boolean("floors-only").pipe(
+	Flag.withDescription(
+		"Only the breaking-floor changesets: raise them, or with --check report them (offline; needs sync.floors)",
+	),
+	Flag.withDefault(false),
+);
 const formatFlag = CliFormat.flag(["json"], {
 	aliases: { text: "auto" },
 	default: "text",
 	description: "Output format: text (for whoever is reading) or json (one JSON document on stdout)",
 });
+
+/**
+ * `file` as the reader should type it: relative to the working directory. A
+ * contributor copies the remedy from a CI log or a terminal, and an absolute
+ * path is neither portable nor private.
+ */
+function displayPath(file: string): Effect.Effect<string, never, WorkingDirectory | Path.Path> {
+	return Effect.gen(function* () {
+		const cwd = yield* WorkingDirectory;
+		const path = yield* Path.Path;
+		const relative = path.relative(cwd, path.resolve(cwd, file));
+		return relative === "" ? file : relative;
+	});
+}
 
 /** JSON mode writes one single-line document, so a bash gate can pipe it straight into jq. */
 const ONE_LINE = { indent: 0 } as const;
@@ -663,26 +778,58 @@ const ONE_LINE = { indent: 0 } as const;
  */
 export const syncCommand = Command.make(
 	"sync",
-	{ config: configArg, check: checkFlag, local: localFlag, format: formatFlag },
-	({ config, check, local, format }) =>
+	{ config: configArg, check: checkFlag, local: localFlag, floorsOnly: floorsOnlyFlag, format: formatFlag },
+	({ config, check, local, floorsOnly, format }) =>
 		Effect.gen(function* () {
 			if (check && local) {
 				return yield* new SyncUsageError({ message: "--check and --local cannot be combined; pass one" });
+			}
+			if (floorsOnly && local) {
+				return yield* new SyncUsageError({
+					message: "--floors-only cannot be combined with --local; pass it alone or with --check",
+				});
+			}
+			if (floorsOnly && !check) {
+				const result = yield* resolveTargetFile(config).pipe(
+					Effect.flatMap((file) => runSyncFloors({ configFile: file })),
+					Effect.result,
+				);
+				if (format === "json") {
+					const json = Result.isFailure(result)
+						? {
+								command: "sync",
+								mode: "floors",
+								wrote: false,
+								error: { kind: result.failure._tag, message: result.failure.message },
+							}
+						: { command: "sync", mode: "floors", wrote: result.success.edits.length > 0, edits: result.success.edits };
+					yield* CliFormat.print("json", { doc: () => [], json: () => json }, ONE_LINE);
+				}
+				if (Result.isFailure(result)) return yield* Effect.fail(result.failure);
+				if (format === "json") return;
+				yield* Doc.print(syncFloorsDoc(result.success));
+				return;
 			}
 			if (check || local) {
 				const mode = check ? "check" : "local";
 				const result = yield* resolveTargetFile(config).pipe(
 					Effect.flatMap((file) =>
-						check
-							? // Only `--check` reads the registry; `--local` never yields the resolver.
-								Effect.flatMap(RegistryResolver, (resolver) =>
-									runSyncCheck({
-										configFile: file,
-										resolver,
-										workspaceResolver: makeWorkspaceResolver(findWorkspaceRoot(dirname(file))),
-									}),
+						floorsOnly
+							? // `--check --floors-only` is offline: the floors section needs only the release plan.
+								Effect.flatMap(displayPath(file), (displayFile) =>
+									runSyncFloorsCheck({ configFile: file, displayFile }),
 								)
-							: runSyncLocal({ configFile: file }),
+							: check
+								? // Only `--check` reads the registry; `--local` never yields the resolver.
+									Effect.flatMap(Effect.all([RegistryResolver, displayPath(file)]), ([resolver, displayFile]) =>
+										runSyncCheck({
+											configFile: file,
+											displayFile,
+											resolver,
+											workspaceResolver: makeWorkspaceResolver(findWorkspaceRoot(dirname(file))),
+										}),
+									)
+								: runSyncLocal({ configFile: file }),
 					),
 					Effect.result,
 				);
