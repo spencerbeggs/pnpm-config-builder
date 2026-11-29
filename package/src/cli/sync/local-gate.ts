@@ -1,0 +1,83 @@
+import { existsSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { Fmt } from "@effected/cli-kit";
+import { Data, Effect, Predicate } from "effect";
+import type { ResolvedSync } from "./config.js";
+
+/**
+ * Typed failure of the offline local gate (the built pnpmfile is missing or
+ * cannot be evaluated).
+ *
+ * @internal
+ */
+export class LocalGateError extends Data.TaggedError("LocalGateError")<{ readonly message: string }> {}
+
+/** The catalogs a built pnpmfile serves to an empty consumer config. @internal */
+export type ServedCatalogs = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/**
+ * Import the built pnpmfile and ask its `updateConfig` hook what an empty
+ * consumer config receives. Offline; writes nothing.
+ *
+ * @internal
+ */
+export function readServedCatalogs(pnpmfilePath: string): Effect.Effect<ServedCatalogs, LocalGateError> {
+	if (!existsSync(pnpmfilePath)) {
+		return Effect.fail(new LocalGateError({ message: `no built pnpmfile at ${pnpmfilePath}; build the plugin first` }));
+	}
+	return Effect.tryPromise({
+		try: async () => {
+			const mod = (await import(pathToFileURL(pnpmfilePath).href)) as {
+				hooks: { updateConfig(config: object): unknown };
+			};
+			const config = (await mod.hooks.updateConfig({})) as { catalogs?: ServedCatalogs };
+			return config.catalogs ?? {};
+		},
+		catch: (cause) => new LocalGateError({ message: `cannot evaluate ${pnpmfilePath}: ${Fmt.errorText(cause)}` }),
+	});
+}
+
+/**
+ * The catalogs the export writes into this repo's own workspace file: an
+ * explicit `local.catalogs` wins, otherwise every served catalog except the
+ * sync catalog and its `:peers` sibling.
+ *
+ * @internal
+ */
+export function exportedCatalogNames(served: ServedCatalogs, sync: ResolvedSync): readonly string[] {
+	if (sync.localCatalogs !== undefined) return sync.localCatalogs;
+	return Object.keys(served).filter((name) => name !== sync.catalog && name !== `${sync.catalog}:peers`);
+}
+
+/**
+ * Per exported catalog, the packages whose served range differs from the
+ * parsed `pnpm-workspace.yaml` mapping (its `catalogs` key holds the named
+ * catalogs). Rows are human-readable; empty means in sync.
+ *
+ * @internal
+ */
+export function exportDrift(
+	served: ServedCatalogs,
+	names: readonly string[],
+	workspace: Record<string, unknown>,
+): readonly string[] {
+	const catalogs = Predicate.isObject(workspace.catalogs) ? (workspace.catalogs as Record<string, unknown>) : {};
+	const rows: string[] = [];
+	for (const name of names) {
+		const want = served[name] ?? {};
+		const raw = catalogs[name];
+		if (!Predicate.isObject(raw)) {
+			rows.push(`  ${name}: absent from pnpm-workspace.yaml`);
+			continue;
+		}
+		const have = raw as Record<string, string>;
+		for (const pkg of [...new Set([...Object.keys(want), ...Object.keys(have)])].sort()) {
+			if (want[pkg] !== have[pkg]) {
+				rows.push(
+					`  ${name}.${pkg}  served ${want[pkg] ?? "(absent)"}, pnpm-workspace.yaml ${have[pkg] ?? "(absent)"}`,
+				);
+			}
+		}
+	}
+	return rows;
+}

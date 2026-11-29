@@ -79,7 +79,7 @@ const SUCCESSOR_HINTS: Readonly<Record<string, string>> = {
 };
 
 /** Config keys that are not pnpm settings: the plugin's own metadata and directives. */
-const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs"]);
+const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs", "sync"]);
 
 /** Keys recognized by the wrapped `{ value, enforcement?, excludeByRepo? }` form. */
 const WRAPPED_KEYS = new Set(["value", "enforcement", "excludeByRepo"]);

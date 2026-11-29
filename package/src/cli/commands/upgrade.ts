@@ -135,7 +135,8 @@ export interface UpgradeRunResult {
 	readonly changed: CheckDriftRow[];
 }
 
-interface Resolver {
+/** The registry-resolver shape `runUpgrade` reads versions, times and peers through. @internal */
+export interface Resolver {
 	readonly versions: (pkg: string) => Effect.Effect<string[], unknown>;
 	readonly times: (pkg: string) => Effect.Effect<Record<string, string>, unknown>;
 	readonly pnpmReleaseAge: () => Effect.Effect<PartialReleaseAgeGate | null, unknown>;

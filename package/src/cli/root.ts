@@ -2,6 +2,7 @@ import { CliAudience } from "@effected/cli-kit";
 import { Command } from "effect/cli";
 import { exportCommand } from "./commands/export.js";
 import { previewCommand } from "./commands/preview.js";
+import { syncCommand } from "./commands/sync.js";
 import { upgradeCommand } from "./commands/upgrade.js";
 
 /**
@@ -13,5 +14,5 @@ import { upgradeCommand } from "./commands/upgrade.js";
  */
 export const rootCommand = Command.make("rolldown-pnpm-config").pipe(
 	Command.withSharedFlags(CliAudience.flags()),
-	Command.withSubcommands([upgradeCommand, exportCommand, previewCommand]),
+	Command.withSubcommands([upgradeCommand, exportCommand, previewCommand, syncCommand]),
 );

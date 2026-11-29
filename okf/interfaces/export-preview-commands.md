@@ -7,15 +7,19 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-05T22:58:21Z
+  at: 2026-11-29T04:24:38Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
   - id: preview-ts
     resource: ../../package/src/cli/commands/preview.ts
+  - id: local-merge-ts
+    resource: ../../package/src/cli/local-merge.ts
+  - id: effective-ts
+    resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: c7d671aaf8699a82
+    body: 976195ce64c3c8df
 ---
 
 # export and preview commands
@@ -48,6 +52,58 @@ its link and a file keeps its mode. The directory must be writable as well as
 the file, and a read-only target is refused rather than overwritten; either
 fails with `Cannot write <path>` and leaves the file untouched.[^export-ts]
 
+## Only managed settings are written
+
+`export` applies a `local` key only when it names a managed workspace
+setting (`WORKSPACE_FIELDS`, `package/src/cli/effective.ts`). Plugin-only
+keys such as `localPatchesDir`, which steers patch discovery, and any other
+key that is not a pnpm setting never reach `pnpm-workspace.yaml`, in the
+write or in the dry-run diff. `overrides` still always runs, so its
+file-protocol entries are preserved with no `local` at all.[^effective-ts]
+
+## Union fields keep the file's entries
+
+For a field whose runtime strategy is `arrayUnion` or `arrayRecordUnion`
+(the set is derived from `FIELD_REGISTRY` as `UNION_EXPORT_FIELDS`),
+`export` writes the union of the managed value and what the file already
+holds, as install does. Entries a person added to `pnpm-workspace.yaml` are
+kept; deleting an entry that has since dropped out of management is the
+user's job, and `export` does not report it.[^local-merge-ts] Rules:
+
+- Record fields of string arrays are unioned per key and the keys sorted,
+  the same merge the runtime strategy uses (`unionRecord`).
+- A `local` directive of `strategy: "difference"` subtracts its `value` from
+  the union of managed and file, so a removed entry does not return from the
+  file.
+- A `local` bare value, or `{ value }`, overwrites the managed value first,
+  and the file's entries are then unioned onto that result.
+- `strategy: "rewrite"` opts the field out: the managed value wins and the
+  file's entries are dropped (see [LocalDirective](local-directive.md)).
+- Scalar fields, and map fields with another strategy (`overrides`,
+  `allowBuilds`, `peerDependencyRules`), are unchanged: the managed value
+  replaces the file's.
+
+## Map fields keep the file-only keys
+
+For a field whose runtime strategy is `mapChildWins` or `sectionMerge`
+(`MAP_EXPORT_FIELDS`, derived from `FIELD_REGISTRY`), `export` merges the
+file's value through the runtime strategy function, with the file as the
+base and the managed value on top: for `mapChildWins`,
+`{ ...file, ...managed }`; for `sectionMerge`, list keys unioned and every
+other key `managed ?? file`.[^local-merge-ts] Keys only the file holds are
+kept, and the managed value wins on a key both hold, so a managed change
+(a catalog or `configDependencies` bump) is exported. A deliberate
+repo-specific value for a managed key goes in `local`. The `local` rules
+match the union fields: a bare value or `union` applies first and the
+file-only keys are kept under it, `rewrite` returns the managed value, and
+`difference` removes the keys its `value` names (a list of key names, or a
+map whose keys are removed) from file merged with managed. `export`'s
+own `patchedDependencies` step still lays this plugin's discovered patches,
+at their local paths, over the result.[^export-ts]
+
+`preview` shows the same result for union and map fields, since it is built
+from the same pipeline.
+
 ## `export [path] --dry-run [--full]`
 
 Runs the same pipeline but skips the write. Prints the canonical diff to
@@ -76,3 +132,5 @@ from the directory the CLI was invoked in.[^export-ts][^preview-ts]
 
 [^export-ts]: export-ts
 [^preview-ts]: preview-ts
+[^local-merge-ts]: local-merge-ts
+[^effective-ts]: effective-ts

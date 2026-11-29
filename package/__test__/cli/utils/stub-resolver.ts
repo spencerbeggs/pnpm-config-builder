@@ -39,3 +39,14 @@ export function stubResolverLayer(spec: StubSpec): Layer.Layer<RegistryResolver>
 				: Effect.succeed(spec.versions?.[pkg] ?? []),
 	});
 }
+
+/**
+ * A `RegistryResolver` every method of which dies: proves an offline path never
+ * reads the registry, since a call fails the run as a defect no handler absorbs.
+ */
+export const untouchableResolverLayer: Layer.Layer<RegistryResolver> = Layer.succeed(RegistryResolver, {
+	versions: (pkg) => Effect.die(new Error(`registry read for ${pkg}: this run must stay offline`)),
+	times: (pkg) => Effect.die(new Error(`registry read for ${pkg}: this run must stay offline`)),
+	peerDependencies: (pkg) => Effect.die(new Error(`registry read for ${pkg}: this run must stay offline`)),
+	pnpmReleaseAge: () => Effect.die(new Error("registry settings read: this run must stay offline")),
+});

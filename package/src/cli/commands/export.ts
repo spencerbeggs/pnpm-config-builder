@@ -110,7 +110,7 @@ export function runExport(opts: {
 		const rendered = yield* Effect.fromResult(file.writeResult(merged)).pipe(
 			Effect.mapError((e) => new ExportError({ message: e.message })),
 		);
-		const localKeys = new Set(Object.keys(localCfg ?? {}));
+		const localKeys = new Set(Object.keys(localCfg ?? {}).filter((k) => WORKSPACE_FIELDS.has(k)));
 		const tree: DiffNode = buildDiff(
 			PnpmWorkspaceFile.canonicalize(parsed) as Record<string, unknown>,
 			PnpmWorkspaceFile.canonicalize(merged) as Record<string, unknown>,

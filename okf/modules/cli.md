@@ -1,13 +1,13 @@
 ---
 type: Module
 title: CLI
-description: The developer-facing rolldown-pnpm-config binary — upgrade, export and preview commands plus the shared diff/render layer.
+description: The developer-facing rolldown-pnpm-config binary — upgrade, export, preview and sync commands plus the shared diff/render layer.
 resource: ../../package/src/cli
 x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T06:08:51Z
+  at: 2026-11-29T03:41:48Z
 sources:
   - id: bin
     resource: ../../package/src/cli/bin.ts
@@ -25,7 +25,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: a30442ec264a851f
+    body: 63bd84bd1cbe85e2
 ---
 
 # CLI
@@ -33,9 +33,9 @@ x-okfit-integrity:
 ## Boundary
 
 `package/src/cli/` is published via the `bin` entry `rolldown-pnpm-config`
-and holds three subcommands registered on the root command in `root.ts` —
-`upgrade`, `export` and `preview` (`commands/upgrade.ts`,
-`commands/export.ts`, `commands/preview.ts`).[^bin] `bin.ts` only calls
+and holds four subcommands registered on the root command in `root.ts` —
+`upgrade`, `export`, `preview` and `sync` (`commands/upgrade.ts`,
+`commands/export.ts`, `commands/preview.ts`, `commands/sync.ts`).[^bin] `bin.ts` only calls
 `main()`; `main.ts` runs the tree through `@effected/cli-kit`'s
 `CliRuntime.main`, which decides the audience, colour and interactivity,
 reports failures, and maps exit codes (see [CLI
@@ -46,8 +46,8 @@ authoring shape (`PnpmConfigPlugin`'s inline `catalogs`) that `upgrade`
 statically reads and rewrites. Discovery and rewrite are 100% static,
 through `oxc-parser` byte spans — the config source is never executed. The
 CLI is the sole writer for a plugin author's config file and for
-workspace-sourced catalog entries; the build path never writes (see
-[plugin-engine](plugin-engine.md)).
+workspace-sourced catalog entries — through `upgrade` and write-mode `sync`
+— and the build path never writes (see [plugin-engine](plugin-engine.md)).
 
 ## What crosses the boundary
 
@@ -62,11 +62,24 @@ strategies) — the runtime engine never derives a peer range.
 `export [path]` runs `evaluatePluginConfig` → `freeze` → filters to
 `WORKSPACE_FIELDS` → applies `excludeByRepo` and per-field `local`
 directives (`effectiveManaged`, `vanillaManaged`,
-`package/src/cli/effective.ts:21,46`)[^effective] → overlays onto the
+`package/src/cli/effective.ts`)[^effective] → overlays onto the
 parsed `pnpm-workspace.yaml` → writes (or, under `--dry-run`, prints a
 colored diff and writes nothing). `preview [path]` is a read-only tabbed
 explorer over three views (Changes, Full, Simulated) built from the same
-pipeline.
+pipeline. For a field whose strategy is `arrayUnion` or `arrayRecordUnion`,
+`export` keeps the entries already in the file (see
+[export and preview commands](../interfaces/export-preview-commands.md)).
+
+`sync [config]` keeps the plugin's own catalog at the versions the next
+release publishes. It reads the `sync` block of the config statically, and in
+write mode reuses the `upgrade` pipeline in-process, scoped to
+`sync.catalog`, then repairs dependency ripples, merges a running-list
+changeset and writes a commit-message file. `--check` is the read-only
+release gate and `--local` the offline push gate. The pipeline lives in
+`package/src/cli/sync/` (`config`, `membership`, `release-plan`, `ripples`,
+`running-list`, `commit-message`, `floors`, `local-gate`); the contract is in
+[sync command](../interfaces/sync-command.md) and the reasoning in
+[catalog sync in the CLI](../decisions/catalog-sync-in-the-cli.md).
 
 ## What lives inside
 
@@ -91,7 +104,7 @@ cannot draw prints nothing for it and never imports its module. No module under 
 `main.ts` and `version.ts`; the working directory reaches commands as the
 `WorkingDirectory` service (`cwd.ts`).
 `local-merge.ts` (`isLocalDirective`, `applyLocalDirective`,
-`package/src/cli/local-merge.ts:13,48`) and `effective.ts` implement the
+`package/src/cli/local-merge.ts:30,72`) and `effective.ts` implement the
 export-time-only `local` directive semantics (`preserve`, `union`,
 `difference`, `merge`, `rewrite`) — this layer never touches the bundled
 runtime or `base`.[^local-merge] The interactive `upgrade` table

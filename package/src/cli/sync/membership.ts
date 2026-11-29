@@ -1,0 +1,181 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import type { Document } from "@effected/cli-kit";
+import { CliDoc } from "@effected/cli-kit";
+import { GlobPattern } from "@effected/glob";
+import { Walker } from "@effected/walker";
+import { getWorkspacePackagesSync } from "@effected/workspaces";
+import { nodeSyncOps } from "@effected/workspaces/node-sync";
+import { Data, Effect, FileSystem, Option, Path, Result, Schema } from "effect";
+import { readCatalogSource } from "../commands/upgrade.js";
+import { failureDoc } from "../render/report.js";
+import type { ResolvedSync } from "./config.js";
+
+/**
+ * Typed failure raised when the workspace cannot be discovered, or discovery
+ * leaves nothing to check against. A finding, not a usage error: exit 1.
+ *
+ * @internal
+ */
+export class SyncWorkspaceError extends Data.TaggedError("SyncWorkspaceError")<{ readonly message: string }> {
+	/** The failure report `CliRuntime.main` prints: the message, without the class name. */
+	[CliDoc](): Document {
+		return failureDoc(this.message);
+	}
+}
+
+/**
+ * The outcome of comparing the workspace's publishable members with the sync
+ * catalog.
+ *
+ * @internal
+ */
+export interface MembershipResult {
+	/** Publishable members the catalog does not name. */
+	readonly missing: readonly string[];
+	/** Every publishable member, sorted. */
+	readonly publishable: readonly string[];
+	/** The packages the sync catalog names, in source order. */
+	readonly catalogued: readonly string[];
+}
+
+const PackageName = Schema.fromJsonString(Schema.Struct({ name: Schema.String }));
+const decodePackageName = Schema.decodeUnknownEffect(PackageName);
+
+/**
+ * The nearest `package.json` at or above the config file: the plugin
+ * package's manifest.
+ *
+ * @internal
+ */
+export const pluginManifest = Effect.fn("Sync.pluginManifest")(function* (configFile: string) {
+	const path = yield* Path.Path;
+	const dirs = yield* Walker.ascend(path.dirname(path.resolve(configFile)));
+	const found = yield* Walker.findUpward(dirs, (dir) => [path.join(dir, "package.json")]);
+	if (Option.isNone(found)) {
+		return yield* new SyncWorkspaceError({ message: `no package.json found at or above ${configFile}` });
+	}
+	return found.value;
+});
+
+/**
+ * The name of the plugin package: the `name` of the nearest `package.json` at
+ * or above the config file. Membership always excludes it.
+ *
+ * @internal
+ */
+export const pluginPackageName = Effect.fn("Sync.pluginPackageName")(function* (configFile: string) {
+	const fs = yield* FileSystem.FileSystem;
+	const manifest = yield* pluginManifest(configFile);
+	return yield* fs.readFileString(manifest).pipe(
+		Effect.flatMap(decodePackageName),
+		Effect.map((m) => m.name),
+		Effect.mapError(() => new SyncWorkspaceError({ message: `cannot read a package name from ${manifest}` })),
+	);
+});
+
+function compile(source: string): Result.Result<GlobPattern, SyncWorkspaceError> {
+	return Result.mapError(
+		GlobPattern.compileResult(source),
+		(error) => new SyncWorkspaceError({ message: `invalid glob "${source}": ${error.message}` }),
+	);
+}
+
+/**
+ * Publishable workspace packages in `sync.scope`, sorted: `publishConfig.access`
+ * is `"public"`, the name is not excluded and is not the plugin itself. A scope
+ * that matches no workspace package name at all, whatever its access, fails.
+ * `sync.packages`, when set, limits discovery to members whose workspace-relative
+ * path matches one of its globs. Unlike the upgrade resolver, an unreadable
+ * workspace fails rather than reading as empty: an empty list would pass the
+ * gate for the wrong reason.
+ *
+ * @internal
+ */
+export function publishableMembers(
+	rootDir: string,
+	sync: ResolvedSync,
+	pluginName: string,
+): Effect.Effect<readonly string[], SyncWorkspaceError> {
+	return Effect.gen(function* () {
+		if (!existsSync(join(rootDir, "pnpm-workspace.yaml"))) {
+			return yield* new SyncWorkspaceError({ message: `no pnpm-workspace.yaml found in ${rootDir}` });
+		}
+		const scope = yield* Effect.fromResult(compile(sync.scope));
+		const excludes = yield* Effect.fromResult(Result.all(sync.exclude.map(compile)));
+		const paths = yield* Effect.fromResult(Result.all((sync.packages ?? []).map(compile)));
+		const packages = yield* Effect.try({
+			try: () => getWorkspacePackagesSync(rootDir, nodeSyncOps),
+			catch: (error) =>
+				new SyncWorkspaceError({
+					message: `cannot discover workspace packages in ${rootDir}: ${error instanceof Error ? error.message : String(error)}`,
+				}),
+		});
+		// A scope that names no package at all is a typo (`@amce/*`): without this,
+		// `missing` stays empty and both gates report membership ok forever.
+		if (!packages.some((pkg) => scope.matches(pkg.name))) {
+			return yield* new SyncWorkspaceError({
+				message: `members.scope "${sync.scope}" matches no workspace package in ${rootDir}: check it for a typo`,
+			});
+		}
+		return packages
+			.filter(
+				(pkg) =>
+					pkg.publishConfig?.access === "public" &&
+					pkg.name !== pluginName &&
+					scope.matches(pkg.name) &&
+					!excludes.some((glob) => glob.matches(pkg.name)) &&
+					(sync.packages === undefined || paths.some((glob) => glob.matches(pkg.relativePath))),
+			)
+			.map((pkg) => pkg.name)
+			.sort();
+	});
+}
+
+/**
+ * Compare the workspace's publishable members with the packages the sync
+ * catalog names in the config at `configFile`.
+ *
+ * @internal
+ */
+export const checkMembership = Effect.fn("Sync.checkMembership")(function* (
+	configFile: string,
+	rootDir: string,
+	sync: ResolvedSync,
+) {
+	const pluginName = yield* pluginPackageName(configFile);
+	const publishable = yield* publishableMembers(rootDir, sync, pluginName);
+	const { entries } = yield* readCatalogSource(configFile, sync.catalog);
+	const catalogued = entries.map((entry) => entry.pkg);
+	const scope = yield* Effect.fromResult(compile(sync.scope));
+	const inScope = catalogued.filter((name) => scope.matches(name));
+	if (publishable.length === 0 && inScope.length > 0) {
+		return yield* new SyncWorkspaceError({
+			message: `no publishable package matches ${sync.scope}, yet the \`${sync.catalog}\` catalog names ${inScope.length}: a member that is \`private\` without \`publishConfig.access: "public"\` is not publishable`,
+		});
+	}
+	const named = new Set(catalogued);
+	const result: MembershipResult = { missing: publishable.filter((name) => !named.has(name)), publishable, catalogued };
+	return result;
+});
+
+/**
+ * What to do about a membership gap: the last line of {@link membershipMessage}.
+ *
+ * @internal
+ */
+export const MEMBERSHIP_REMEDY =
+	'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.';
+
+/**
+ * The failure text for publishable packages the catalog does not name.
+ *
+ * @internal
+ */
+export function membershipMessage(missing: readonly string[], configFile: string): string {
+	return [
+		`Publishable packages missing from the catalog in ${configFile}:`,
+		...missing.map((name) => `  - ${name}`),
+		MEMBERSHIP_REMEDY,
+	].join("\n");
+}

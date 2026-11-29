@@ -12,10 +12,13 @@ import type { Enforcement } from "./runtime/types.js";
 export type FieldInput<T> = T | { readonly value: T; readonly enforcement?: Enforcement };
 
 /**
- * Per-field local merge directive applied only by `rolldown-pnpm-config export`.
- * All keys optional: `value` alone overwrites; `strategy` unions/differences
- * `value` with the managed value; `preserve` (overrides only) keeps existing
- * file entries whose value starts with a listed protocol.
+ * Per-field local merge directive applied only by `rolldown-pnpm-config export`
+ * (and shown by `preview`). All keys optional: `value` alone overwrites the
+ * managed value; `strategy` `union` or `merge` adds `value` to it and
+ * `difference` removes `value` from it; `rewrite` carries no value, keeps the
+ * managed value and stops a union field keeping the file's own entries;
+ * `preserve` (`overrides` only) lists the protocols whose existing file entries
+ * are kept (default `file`, `link`, `workspace`, `portal`).
  *
  * @public
  */
@@ -23,6 +26,54 @@ export interface LocalDirective<T> {
 	readonly preserve?: readonly string[];
 	readonly value?: T;
 	readonly strategy?: "union" | "difference" | "merge" | "rewrite";
+}
+
+/**
+ * The `sync` block: how `rolldown-pnpm-config sync` keeps one of the plugin's
+ * own catalogs in step with the workspace packages it ships beside (the
+ * members), moving each member's catalog entry to the version that member's
+ * next release will publish. Read statically by the CLI; the build and the
+ * shipped pnpmfile ignore it.
+ *
+ * @public
+ */
+export interface SyncConfig {
+	/** The catalog that names the members; sync moves its entries to the members' next release versions. */
+	readonly catalog: string;
+	/** Which workspace packages are synced. */
+	readonly members: {
+		/**
+		 * Glob over package names selecting the members, e.g. `"@effected/*"`.
+		 * Must be non-empty and match at least one workspace package, or the
+		 * membership check fails rather than passing on an empty set.
+		 */
+		readonly scope: string;
+		/**
+		 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
+		 * package names, narrowing which workspace packages are discovered. Omitted,
+		 * every workspace package in the scope is considered.
+		 */
+		readonly packages?: readonly string[];
+		/** Package names or globs over package names left out of the scope. */
+		readonly exclude?: readonly string[];
+	};
+	/** The running-list changeset (default `.changeset/catalog-sync.md`, bump `patch`). */
+	readonly changeset?: { readonly path?: string; readonly bump?: "patch" | "minor" };
+	/** The commit message (scope defaults to the catalog name; file `.changeset/catalog-sync.commit.txt`). */
+	readonly commit?: { readonly scope?: string; readonly messagePath?: string };
+	/**
+	 * Manage the breaking-floor changesets (`.changeset/breaking-floor-*.md`)
+	 * (default `false`). `sync --check` only reports a floor section when those
+	 * files differ from the ones the release plan derives; a write-mode `sync`
+	 * raises them, writing or deleting the files, before it reads the plan.
+	 */
+	readonly floors?: boolean;
+	/**
+	 * The `--local` check: the built pnpmfile (default `dist/prod/npm/pkg/pnpmfile.mjs`)
+	 * and the catalogs to compare with `pnpm-workspace.yaml` (default: every
+	 * served catalog except the sync catalog and its `:peers` twin).
+	 */
+	readonly local?: { readonly pnpmfile?: string; readonly catalogs?: readonly string[] };
 }
 
 /**
@@ -42,9 +93,17 @@ export interface PluginConfig {
 	/** The catalogs to inject into pnpm config, keyed by catalog name. */
 	readonly catalogs: Record<string, CatalogDeclaration>;
 	/**
-	 * Export-only overrides. Each field set here replaces the corresponding
-	 * generated field when running `rolldown-pnpm-config export`. Ignored by the
-	 * build and the shipped pnpmfile.
+	 * Configuration for `rolldown-pnpm-config sync`. Read statically by the CLI;
+	 * not a pnpm setting, so it never reaches the base or the pnpmfile.
+	 */
+	readonly sync?: SyncConfig;
+	/**
+	 * Export-only overrides. Each field set here replaces, or with a
+	 * {@link LocalDirective} merges into, the corresponding generated field when
+	 * running `rolldown-pnpm-config export` or `preview`. Ignored by the build
+	 * and the shipped pnpmfile. Only managed pnpm settings reach
+	 * `pnpm-workspace.yaml`; `localPatchesDir` is read by patch discovery and
+	 * never written.
 	 */
 	readonly local?: {
 		/**
@@ -54,7 +113,7 @@ export interface PluginConfig {
 		 */
 		readonly localPatchesDir?: string;
 	} & {
-		readonly [K in Exclude<keyof PluginConfig, "overridesFromCatalogs">]?:
+		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "overridesFromCatalogs" | "sync">]?:
 			| PluginConfig[K]
 			| LocalDirective<PluginConfig[K]>;
 	};
