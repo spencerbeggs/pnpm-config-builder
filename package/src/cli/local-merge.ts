@@ -1,7 +1,21 @@
 import { Array as Arr, Predicate } from "effect";
+import { FIELD_REGISTRY } from "../registry.js";
 
 /** Default protocols whose existing-file override entries are preserved. @internal */
 export const DEFAULT_PRESERVE: readonly string[] = ["file", "link", "workspace", "portal"];
+
+/**
+ * Fields whose runtime strategy unions the file with the managed value, derived
+ * from `FIELD_REGISTRY` so `export` keeps hand-added entries as install does.
+ * `local: { strategy: "rewrite" }` opts a field back into overwrite.
+ *
+ * @internal
+ */
+export const UNION_EXPORT_FIELDS: ReadonlySet<string> = new Set(
+	Object.entries(FIELD_REGISTRY)
+		.filter(([, p]) => p.strategy === "arrayUnion" || p.strategy === "arrayRecordUnion")
+		.map(([name]) => name),
+);
 
 const DIRECTIVE_KEYS = new Set(["preserve", "value", "strategy"]);
 
@@ -60,6 +74,11 @@ export function applyLocalDirective(managed: unknown, raw: unknown, parsed: unkn
 		result = directive.value; // overwrite
 	} else {
 		result = managed; // passthrough (rewrite, or default preserve only)
+	}
+
+	// 1b. union fields keep the existing file's entries (managed, directive, then file)
+	if (UNION_EXPORT_FIELDS.has(field) && directive.strategy !== "rewrite" && parsed !== undefined) {
+		result = combine(result, parsed, "union");
 	}
 
 	// 2. preserve (overrides only)

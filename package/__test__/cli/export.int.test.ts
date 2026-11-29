@@ -156,6 +156,30 @@ describe("runExport", () => {
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("keeps a hand-added entry of a union field", () =>
+		Effect.gen(function* () {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-union-"));
+			const configFile = join(dir, "savvy.build.ts");
+			writeFileSync(
+				configFile,
+				`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { silk: { packages: { typescript: "^5.9.0" } } },
+ minimumReleaseAgeExclude: ["managed-pkg"],
+});
+`,
+				"utf8",
+			);
+			const workspacePath = join(dir, "pnpm-workspace.yaml");
+			writeFileSync(workspacePath, "packages:\n  - pkg/*\nminimumReleaseAgeExclude:\n  - hand-added\n", "utf8");
+			yield* runExport({ configFile, workspacePath, preview: false });
+			const out = parseWorkspace(readFileSync(workspacePath, "utf8")) as Record<string, unknown>;
+			// the writer sorts list entries, so assert membership, not order
+			expect([...(out.minimumReleaseAgeExclude as string[])].sort()).toEqual(["hand-added", "managed-pkg"]);
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("creates a fresh file when none exists", () =>
 		Effect.gen(function* () {
 			const { configFile, workspacePath } = setup();

@@ -47,3 +47,21 @@ describe("vanillaManaged", () => {
 		expect(out.overrides).toEqual({ a: "^1" }); // NOT preserving parsed file: link
 	});
 });
+
+describe("effectiveManaged union default", () => {
+	it("keeps file entries of a union field that has no local entry", () => {
+		const out = effectiveManaged(
+			{ minimumReleaseAgeExclude: ["a"] },
+			undefined,
+			{ minimumReleaseAgeExclude: ["b", "a"] },
+			{},
+			undefined,
+		);
+		expect(out.minimumReleaseAgeExclude).toEqual(["a", "b"]);
+	});
+
+	it("keeps a file-only union field the plugin does not manage", () => {
+		const out = effectiveManaged({}, undefined, { minimumReleaseAgeExclude: ["b"] }, {}, undefined);
+		expect(out.minimumReleaseAgeExclude).toEqual(["b"]);
+	});
+});

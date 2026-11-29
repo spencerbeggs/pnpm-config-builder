@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyLocalDirective, isLocalDirective } from "../../src/cli/local-merge.js";
+import { UNION_EXPORT_FIELDS, applyLocalDirective, isLocalDirective } from "../../src/cli/local-merge.js";
 
 describe("isLocalDirective", () => {
 	it("recognizes directive objects and rejects bare values", () => {
@@ -69,8 +69,8 @@ describe("applyLocalDirective", () => {
 	});
 
 	it("does not preserve for non-overrides fields", () => {
-		const out = applyLocalDirective(["a"], undefined, ["file:x"], "publicHoistPattern");
-		expect(out).toEqual(["a"]);
+		const out = applyLocalDirective({ a: "1" }, undefined, { x: "file:x" }, "packageExtensions");
+		expect(out).toEqual({ a: "1" });
 	});
 });
 
@@ -97,5 +97,45 @@ describe("applyLocalDirective array strategies compare elements structurally", (
 			"x",
 		);
 		expect(out).toEqual(["a"]);
+	});
+});
+
+describe("UNION_EXPORT_FIELDS", () => {
+	it("is derived from the registry's union strategies", () => {
+		expect(UNION_EXPORT_FIELDS.size).toBe(11);
+		for (const f of ["minimumReleaseAgeExclude", "supportedArchitectures", "auditConfig"]) {
+			expect(UNION_EXPORT_FIELDS.has(f)).toBe(true);
+		}
+		expect(UNION_EXPORT_FIELDS.has("minimumReleaseAge")).toBe(false);
+	});
+});
+
+describe("applyLocalDirective union default", () => {
+	it("keeps existing file entries of a union field by default", () => {
+		expect(applyLocalDirective(["a"], undefined, ["b", "a"], "minimumReleaseAgeExclude")).toEqual(["a", "b"]);
+	});
+
+	it("rewrite gives back overwrite", () => {
+		expect(applyLocalDirective(["a"], { strategy: "rewrite" }, ["b", "a"], "minimumReleaseAgeExclude")).toEqual(["a"]);
+	});
+
+	it("unions managed, then the directive, then the file", () => {
+		expect(
+			applyLocalDirective(["a"], { value: ["c"], strategy: "union" }, ["b", "a"], "minimumReleaseAgeExclude"),
+		).toEqual(["a", "c", "b"]);
+	});
+
+	it("dedupes object entries regardless of key order", () => {
+		const out = applyLocalDirective(
+			[{ os: ["x"], cpu: ["y"] }],
+			undefined,
+			[{ cpu: ["y"], os: ["x"] }],
+			"supportedArchitectures",
+		);
+		expect(out).toHaveLength(1);
+	});
+
+	it("leaves a scalar field unaffected", () => {
+		expect(applyLocalDirective(1440, undefined, 10, "minimumReleaseAge")).toBe(1440);
 	});
 });

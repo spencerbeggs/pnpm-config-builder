@@ -1,6 +1,6 @@
 import { excludeByRepo } from "../runtime/ctx.js";
 import type { Manifest } from "../runtime/types.js";
-import { applyLocalDirective } from "./local-merge.js";
+import { UNION_EXPORT_FIELDS, applyLocalDirective } from "./local-merge.js";
 
 /** Apply the manifest's excludeByRepo refine to publicHoistPattern, if present. */
 function applyExcludeByRepo(out: Record<string, unknown>, manifest: Manifest, rootName: string | undefined): void {
@@ -15,6 +15,7 @@ function applyExcludeByRepo(out: Record<string, unknown>, manifest: Manifest, ro
  * Compute the effective workspace fields for THIS repo: managed base, then
  * excludeByRepo on publicHoistPattern, then per-field local directives.
  * `overrides` always runs (default file-protocol preserve), even with no local.
+ * Union-strategy fields also keep the existing file's entries unless `rewrite`.
  *
  * @internal
  */
@@ -28,7 +29,8 @@ export function effectiveManaged(
 	const out: Record<string, unknown> = { ...managed };
 	applyExcludeByRepo(out, manifest, rootName);
 
-	const fields = new Set<string>(["overrides", ...Object.keys(local ?? {})]);
+	const unionFields = [...UNION_EXPORT_FIELDS].filter((f) => f in out || f in parsed);
+	const fields = new Set<string>(["overrides", ...unionFields, ...Object.keys(local ?? {})]);
 	for (const field of fields) {
 		const next = applyLocalDirective(out[field], local?.[field], parsed[field], field);
 		if (next === undefined) delete out[field];
