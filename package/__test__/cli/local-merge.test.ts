@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { UNION_EXPORT_FIELDS, applyLocalDirective, isLocalDirective } from "../../src/cli/local-merge.js";
+import {
+	MAP_EXPORT_FIELDS,
+	UNION_EXPORT_FIELDS,
+	applyLocalDirective,
+	isLocalDirective,
+} from "../../src/cli/local-merge.js";
+import { FIELD_REGISTRY } from "../../src/registry.js";
+import { STRATEGY_TABLE } from "../../src/runtime/strategies/table.js";
 
 describe("isLocalDirective", () => {
 	it("recognizes directive objects and rejects bare values", () => {
@@ -69,7 +76,7 @@ describe("applyLocalDirective", () => {
 	});
 
 	it("does not preserve for non-overrides fields", () => {
-		const out = applyLocalDirective({ a: "1" }, undefined, { x: "file:x" }, "packageExtensions");
+		const out = applyLocalDirective({ a: "1" }, undefined, { x: "file:x" }, "allowBuilds");
 		expect(out).toEqual({ a: "1" });
 	});
 });
@@ -152,4 +159,126 @@ describe("applyLocalDirective union default", () => {
 	it("leaves a scalar field unaffected", () => {
 		expect(applyLocalDirective(1440, undefined, 10, "minimumReleaseAge")).toBe(1440);
 	});
+});
+
+describe("MAP_EXPORT_FIELDS", () => {
+	it("is derived from the registry's mapChildWins and sectionMerge strategies", () => {
+		const expected = [
+			"packageExtensions",
+			"allowedDeprecatedVersions",
+			"updateConfig",
+			"catalog",
+			"patchedDependencies",
+			"configDependencies",
+			"nodeDownloadMirrors",
+			"audit",
+			"update",
+		];
+		expect([...MAP_EXPORT_FIELDS].sort()).toEqual([...expected].sort());
+		expect(MAP_EXPORT_FIELDS.has("allowBuilds")).toBe(false);
+		expect(MAP_EXPORT_FIELDS.has("overrides")).toBe(false);
+	});
+});
+
+describe("applyLocalDirective map default (mapChildWins)", () => {
+	const managed = { a: "^1", shared: "^1" };
+	const file = { b: "^2", shared: "^9" };
+
+	it("keeps a file-only key and lets the file win on a shared key", () => {
+		expect(applyLocalDirective(managed, undefined, file, "catalog")).toEqual({ a: "^1", b: "^2", shared: "^9" });
+	});
+
+	it("keeps a file-only map field the plugin does not manage", () => {
+		expect(applyLocalDirective(undefined, undefined, file, "catalog")).toEqual(file);
+	});
+
+	it("rewrite gives back the managed value", () => {
+		expect(applyLocalDirective(managed, { strategy: "rewrite" }, file, "catalog")).toEqual(managed);
+	});
+
+	it("difference removes the named keys from managed and file, by key list or by map", () => {
+		expect(applyLocalDirective(managed, { strategy: "difference", value: ["shared", "b"] }, file, "catalog")).toEqual({
+			a: "^1",
+		});
+		expect(applyLocalDirective(managed, { strategy: "difference", value: { shared: "x" } }, file, "catalog")).toEqual({
+			a: "^1",
+			b: "^2",
+		});
+	});
+
+	it("a bare value overwrites managed, then the file's entries are merged", () => {
+		expect(applyLocalDirective(managed, { c: "^3", shared: "^5" }, file, "catalog")).toEqual({
+			b: "^2",
+			c: "^3",
+			shared: "^9",
+		});
+	});
+
+	it("a union directive merges into managed, then the file's entries are merged", () => {
+		expect(applyLocalDirective(managed, { strategy: "union", value: { c: "^3" } }, file, "catalog")).toEqual({
+			a: "^1",
+			b: "^2",
+			c: "^3",
+			shared: "^9",
+		});
+	});
+
+	it("leaves the managed value untouched when the file has no entry", () => {
+		expect(applyLocalDirective(managed, undefined, undefined, "catalog")).toEqual(managed);
+	});
+});
+
+describe("applyLocalDirective map default (sectionMerge)", () => {
+	const managed = { ignore: ["GHSA-a"], level: "high", shared: "managed" };
+	const file = { ignore: ["GHSA-b"], extra: true, shared: "file" };
+
+	it("unions list keys, keeps a file-only key and lets the file win on a shared scalar", () => {
+		expect(applyLocalDirective(managed, undefined, file, "audit")).toEqual({
+			extra: true,
+			ignore: ["GHSA-a", "GHSA-b"],
+			level: "high",
+			shared: "file",
+		});
+	});
+
+	it("rewrite gives back the managed value", () => {
+		expect(applyLocalDirective(managed, { strategy: "rewrite" }, file, "audit")).toEqual(managed);
+	});
+
+	it("difference removes the named keys from managed and file", () => {
+		expect(applyLocalDirective(managed, { strategy: "difference", value: ["ignore", "extra"] }, file, "audit")).toEqual(
+			{
+				level: "high",
+				shared: "file",
+			},
+		);
+	});
+
+	it("a bare value overwrites managed, then the file's entries are merged", () => {
+		expect(applyLocalDirective(managed, { ignore: ["GHSA-c"] }, file, "audit")).toEqual({
+			extra: true,
+			ignore: ["GHSA-b", "GHSA-c"],
+			shared: "file",
+		});
+	});
+});
+
+describe("export map merge agrees with the install-time strategy", () => {
+	// one field of each strategy kind, and a second mapChildWins and sectionMerge field
+	const cases: ReadonlyArray<readonly [string, unknown, unknown]> = [
+		["catalog", { a: "^1", shared: "^1" }, { b: "^2", shared: "^9" }],
+		["packageExtensions", { foo: { dependencies: { x: "1" } } }, { bar: { peerDependencies: { y: "2" } } }],
+		["audit", { ignore: ["GHSA-a"], level: "high" }, { ignore: ["GHSA-b"], level: "low" }],
+		["update", { ignoreDependencies: ["a"] }, { ignoreDependencies: ["b"], extra: 1 }],
+	];
+	for (const [field, managed, file] of cases) {
+		it(`${field}: export equals the runtime strategy with the file as the local value`, () => {
+			const name = FIELD_REGISTRY[field as keyof typeof FIELD_REGISTRY].strategy;
+			const strategy = STRATEGY_TABLE[name];
+			if (strategy === undefined) throw new Error(`no runtime strategy ${name}`);
+			expect(applyLocalDirective(managed, undefined, file, field)).toEqual(
+				strategy(managed, file, { rootName: undefined }).merged,
+			);
+		});
+	}
 });

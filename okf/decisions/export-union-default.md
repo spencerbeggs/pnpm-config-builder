@@ -1,11 +1,11 @@
 ---
 type: Decision
-title: Export unions union-strategy fields by default
-description: For fields whose strategy is arrayUnion or arrayRecordUnion, `export` keeps the entries already in `pnpm-workspace.yaml` instead of overwriting them; spotting an entry that has become unmanaged is left to the user.
+title: Export keeps the file's entries for union and map fields by default
+description: For fields whose strategy is arrayUnion, arrayRecordUnion, mapChildWins or sectionMerge, `export` keeps the entries already in `pnpm-workspace.yaml` instead of overwriting them, merged as install merges them; spotting an entry that has become unmanaged is left to the user.
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-29T04:15:08Z
 sources:
   - id: local-merge-ts
     resource: ../../package/src/cli/local-merge.ts
@@ -13,15 +13,17 @@ sources:
     resource: ../../package/src/cli/effective.ts
   - id: arrays-ts
     resource: ../../package/src/runtime/strategies/arrays.ts
+  - id: maps-ts
+    resource: ../../package/src/runtime/strategies/maps.ts
 tags:
   - architecture
   - dx
 x-okfit-integrity:
   generated:
-    body: b150539079484e06
+    body: 1347285a89d2110a
 ---
 
-# Export unions union-strategy fields by default
+# Export keeps the file's entries for union and map fields by default
 
 ## Context
 
@@ -39,7 +41,14 @@ the consumer's entries under `local`.
 existing file's entries are kept, and record fields are unioned per key.[^local-merge-ts]
 `local` `strategy: "difference"` still removes entries, a bare `local`
 value still overrides the managed value, and `strategy: "rewrite"` opts a
-field back into overwrite.[^effective-ts] Noticing that a kept entry has
+field back into overwrite.[^effective-ts]
+
+Map fields follow the same rule. For a field whose strategy is
+`mapChildWins` or `sectionMerge` (`MAP_EXPORT_FIELDS`), `export` calls the
+runtime strategy function itself, with the file as the local value over the
+managed base, so export and install compute the same value.[^maps-ts] The
+file wins on a key both hold. `difference` removes the keys its `value`
+names, from managed merged with file. Noticing that a kept entry has
 become unmanaged is left to the user; `export` does not report it. See
 [export and preview commands](../interfaces/export-preview-commands.md) and
 [LocalDirective](../interfaces/local-directive.md).
@@ -52,9 +61,14 @@ become unmanaged is left to the user; `export` does not report it. See
 - **Detect and report dropped-out entries.** Rejected as out of scope: the
   user would rather keep a stale entry than lose one silently, and pruning is
   a deliberate act.
-- **Change map-typed fields too.** Their strategies (`mapChildWins`,
-  `sectionMerge`) differ; that is left for a follow-up.
+- **Leave map-typed fields overwriting.** First shipped this way, it kept
+  `export` disagreeing with install for every map field, the same silent
+  loss the union default fixed.
+- **Let the managed value win on a shared map key.** It would keep managed
+  updates flowing into the file, but export would then disagree with
+  install, where the consumer's value wins.
 
 [^local-merge-ts]: local-merge-ts
 [^effective-ts]: effective-ts
 [^arrays-ts]: arrays-ts
+[^maps-ts]: maps-ts

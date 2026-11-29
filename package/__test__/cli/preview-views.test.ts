@@ -37,4 +37,14 @@ describe("buildPreviewViews", () => {
 		const v = buildPreviewViews({ managed, parsed, manifest, rootName: "r" });
 		expect(v.full.lines.length).toBeGreaterThanOrEqual(v.changes.lines.length);
 	});
+
+	it("changes view keeps a file-only entry of a map field instead of removing it", () => {
+		const managed = { packageExtensions: { foo: { dependencies: { x: "1" } } } };
+		const parsed = { packageExtensions: { bar: { dependencies: { y: "2" } } } };
+		const v = buildPreviewViews({ managed, parsed, manifest, rootName: "r" });
+		const text = plainText(v.full);
+		expect(text).toContain("bar");
+		expect(text).toContain("foo");
+		expect(text).not.toMatch(/^- .*bar/m);
+	});
 });

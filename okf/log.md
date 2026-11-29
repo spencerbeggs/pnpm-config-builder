@@ -12,6 +12,7 @@
 * Updated export and preview commands
 * Updated rolldown-pnpm-config
 * Added sync command
+* Updated Export keeps the file's entries for union and map fields by default
 
 ## 2026-11-25
 

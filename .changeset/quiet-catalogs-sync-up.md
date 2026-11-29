@@ -23,6 +23,10 @@ The package now ships an agent skill in `skills/rolldown-pnpm-config/`, with ref
 
 ## Other
 
-### `export` keeps existing entries for union fields
+### `export` keeps existing entries for union and map fields
 
-`rolldown-pnpm-config export` now keeps the entries already in `pnpm-workspace.yaml` for every field whose runtime strategy is a union (`arrayUnion` or `arrayRecordUnion`), as install already does. Lists are unioned and records of lists are unioned per key, so pruning entries that are no longer managed is now your job. Only `strategy: "rewrite"` on a field opts out. `strategy: "difference"` does not: it subtracts its values from the managed and existing entries combined, and keeps the file's other entries. The `minor` bump is deliberate: entries are only ever kept, never dropped, so no existing config loses anything.
+`rolldown-pnpm-config export` now keeps the entries already in `pnpm-workspace.yaml` for every field whose runtime strategy is a union (`arrayUnion` or `arrayRecordUnion`) or a map merge (`mapChildWins` or `sectionMerge`), as install already does. Lists are unioned and records of lists are unioned per key. Maps such as `packageExtensions`, `catalog` and `configDependencies` are merged with the install-time strategy, so the file's value wins on a key both hold, and the list keys of the `audit` and `update` sections are unioned. Pruning entries that are no longer managed is now your job. Only `strategy: "rewrite"` on a field opts out. `strategy: "difference"` does not: it subtracts its values (on a map field, the keys it names) from the managed and existing entries combined, and keeps the file's other entries. The `minor` bump is deliberate: entries are only ever kept, never dropped, so no existing config loses anything.
+
+### `export` writes only managed settings from `local`
+
+`export` and `preview` now apply a `local` key only when it names a managed pnpm setting, so `local.localPatchesDir` no longer leaks into `pnpm-workspace.yaml`. `local.name`, which only ever wrote a stray `name:` entry, is now a type error.

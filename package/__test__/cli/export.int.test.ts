@@ -180,6 +180,31 @@ export const plugin = PnpmConfigPlugin({
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("keeps a hand-added entry of a map field (#355)", () =>
+		Effect.gen(function* () {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-map-"));
+			const configFile = join(dir, "savvy.build.ts");
+			writeFileSync(
+				configFile,
+				`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { silk: { packages: { typescript: "^5.9.0" } } },
+ allowedDeprecatedVersions: { managed: "1" },
+});
+`,
+				"utf8",
+			);
+			const workspacePath = join(dir, "pnpm-workspace.yaml");
+			writeFileSync(workspacePath, "packages:\n  - pkg/*\nallowedDeprecatedVersions:\n  hand: '2'\n", "utf8");
+			const preview = yield* runExport({ configFile, workspacePath, preview: true, full: true });
+			expect(plainText(preview.diff)).toContain("hand");
+			yield* runExport({ configFile, workspacePath, preview: false });
+			const out = parseWorkspace(readFileSync(workspacePath, "utf8"));
+			expect(out.allowedDeprecatedVersions).toEqual({ managed: "1", hand: "2" });
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("never writes local.localPatchesDir into pnpm-workspace.yaml (#354)", () =>
 		Effect.gen(function* () {
 			const dir = mkdtempSync(join(tmpdir(), "rpc-local-only-"));

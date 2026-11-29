@@ -1,6 +1,8 @@
 import { Array as Arr, Predicate } from "effect";
 import { FIELD_REGISTRY } from "../registry.js";
-import { unionRecord } from "../runtime/strategies/arrays.js";
+import { sectionMerge, unionRecord } from "../runtime/strategies/arrays.js";
+import { mapChildWins } from "../runtime/strategies/maps.js";
+import type { Strategy } from "../runtime/types.js";
 
 /** Default protocols whose existing-file override entries are preserved. @internal */
 export const DEFAULT_PRESERVE: readonly string[] = ["file", "link", "workspace", "portal"];
@@ -17,6 +19,41 @@ export const UNION_EXPORT_FIELDS: ReadonlySet<string> = new Set(
 		.filter(([, p]) => p.strategy === "arrayUnion" || p.strategy === "arrayRecordUnion")
 		.map(([name]) => name),
 );
+
+/** The runtime map strategies `export` replays with the file as the local value. */
+const MAP_STRATEGIES: Readonly<Record<string, Strategy>> = { mapChildWins, sectionMerge };
+
+/**
+ * Map fields' install-time strategy functions, keyed by field: every
+ * `FIELD_REGISTRY` entry whose strategy is `mapChildWins` or `sectionMerge`.
+ * `export` merges the file's value through the same function, as the local
+ * value over the managed base, so export and install agree.
+ */
+const MAP_EXPORT_STRATEGIES: ReadonlyMap<string, Strategy> = new Map(
+	Object.entries(FIELD_REGISTRY).flatMap(([name, p]) => {
+		const strategy = MAP_STRATEGIES[p.strategy];
+		return strategy === undefined ? [] : [[name, strategy] as const];
+	}),
+);
+
+/**
+ * Map fields (`mapChildWins` and `sectionMerge` in `FIELD_REGISTRY`) whose
+ * existing file entries `export` keeps, the file winning per key as at
+ * install. `local: { strategy: "rewrite" }` opts a field back into overwrite.
+ *
+ * @internal
+ */
+export const MAP_EXPORT_FIELDS: ReadonlySet<string> = new Set(MAP_EXPORT_STRATEGIES.keys());
+
+const isMap = (v: unknown): v is Record<string, unknown> => Predicate.isObject(v) && !Array.isArray(v);
+
+/** `map` without the keys `names` lists: an array of key names, or a map whose keys are removed. */
+function withoutKeys(map: unknown, names: unknown): Record<string, unknown> {
+	const out: Record<string, unknown> = isMap(map) ? { ...map } : {};
+	const keys = Array.isArray(names) ? names.map(String) : isMap(names) ? Object.keys(names) : [];
+	for (const k of keys) delete out[k];
+	return out;
+}
 
 const DIRECTIVE_KEYS = new Set(["preserve", "value", "strategy"]);
 
@@ -51,11 +88,7 @@ function combine(managed: unknown, value: unknown, strategy: "union" | "differen
 
 /** Union the file's value into `value`; records of string arrays union per key, as the runtime does. */
 function unionFile(value: unknown, parsed: unknown): unknown {
-	if (
-		Predicate.isObject(parsed) &&
-		!Array.isArray(parsed) &&
-		(value === undefined || (Predicate.isObject(value) && !Array.isArray(value)))
-	) {
+	if (isMap(parsed) && (value === undefined || isMap(value))) {
 		return unionRecord((value ?? {}) as Record<string, readonly string[]>, parsed as Record<string, readonly string[]>);
 	}
 	return combine(value, parsed, "union");
@@ -96,6 +129,22 @@ export function applyLocalDirective(managed: unknown, raw: unknown, parsed: unkn
 			result = combine(unionFile(managed, parsed), directive.value, "difference");
 		} else {
 			result = unionFile(result, parsed);
+		}
+	}
+
+	// 1c. map fields keep the file's entries through the runtime strategy, the file
+	// as the local value. A difference removes keys from (managed merged with file),
+	// so a removed key does not reappear from the file.
+	const mapStrategy = MAP_EXPORT_STRATEGIES.get(field);
+	if (mapStrategy !== undefined && directive.strategy !== "rewrite") {
+		const mergeFile = (value: unknown): unknown =>
+			isMap(parsed) && (value === undefined || isMap(value))
+				? mapStrategy(value, parsed, { rootName: undefined }).merged
+				: value;
+		if (directive.strategy === "difference" && directive.value !== undefined) {
+			result = withoutKeys(mergeFile(managed), directive.value);
+		} else {
+			result = mergeFile(result);
 		}
 	}
 

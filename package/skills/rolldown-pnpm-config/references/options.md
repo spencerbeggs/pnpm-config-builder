@@ -134,14 +134,18 @@ the rest, enforcement has no effect.
 | --- | --- |
 | bare value, or `{ value }` | Replaces the managed value |
 | `{ strategy: "union", value }` | Records: `{ ...managed, ...value }`. Arrays: set union |
-| `{ strategy: "difference", value }` | Removes `value`'s keys or elements from the managed record or array |
+| `{ strategy: "difference", value }` | Removes `value`'s keys or elements from the managed record or array. On a map field (`mapChildWins`, `sectionMerge`), `value` is a list of key names or a map whose keys are removed, from the managed and kept file entries alike |
 | `{ strategy: "merge", value }` | Same as `union`; used for `patchedDependencies` to upsert owned keys |
 | `{ strategy: "rewrite" }` | No value: keeps the managed value, and opts a union field out of keeping the file's entries |
 | `preserve` | `overrides` only. Protocols whose existing file entries are kept (default `file`, `link`, `workspace`, `portal`) |
 
 Fields whose strategy is `arrayUnion` or `arrayRecordUnion` also keep the
 existing `pnpm-workspace.yaml` entries on export, as install does, unless the
-directive is `rewrite`. A directive is recognized only when its keys are a
+directive is `rewrite`. Fields whose strategy is `mapChildWins` or
+`sectionMerge` keep them too, merged by the same runtime strategy with the
+file as the local value: the file wins on a key both hold, and a section's
+list keys are unioned. A bare value or a `union` directive applies first, and
+the file's entries are merged onto the result. A directive is recognized only when its keys are a
 non-empty subset of `value`, `strategy`, `preserve`.
 
 ## Specially shaped settings

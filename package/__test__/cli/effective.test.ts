@@ -88,3 +88,24 @@ describe("effectiveManaged union default", () => {
 		expect(out.minimumReleaseAgeExclude).toEqual(["b"]);
 	});
 });
+
+describe("effectiveManaged map default", () => {
+	it("keeps a file-only entry of a map field that has no local entry", () => {
+		const out = effectiveManaged(
+			{ packageExtensions: { foo: { dependencies: { x: "1" } } } },
+			undefined,
+			{ packageExtensions: { bar: { dependencies: { y: "2" } } } },
+			{},
+			undefined,
+		);
+		expect(out.packageExtensions).toEqual({
+			foo: { dependencies: { x: "1" } },
+			bar: { dependencies: { y: "2" } },
+		});
+	});
+
+	it("keeps a file-only map field the plugin does not manage", () => {
+		const out = effectiveManaged({}, undefined, { allowedDeprecatedVersions: { a: "1" } }, {}, undefined);
+		expect(out.allowedDeprecatedVersions).toEqual({ a: "1" });
+	});
+});

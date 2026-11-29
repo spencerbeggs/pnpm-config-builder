@@ -64,7 +64,7 @@ judgement. When a change needs one, stop and tell the user which to run.
 Read-only forms are fine: `pnpm:preview`, `upgrade --check`,
 `upgrade --dry-run`, `export --dry-run`.
 
-## Union fields keep unmanaged entries on export
+## Union and map fields keep unmanaged entries on export
 
 For fields whose runtime strategy is a union (`publicHoistPattern`,
 `hoistPattern`, `minimumReleaseAgeExclude`, `trustPolicyExclude`,
@@ -74,12 +74,22 @@ For fields whose runtime strategy is a union (`publicHoistPattern`,
 the managed value plus every entry already in `pnpm-workspace.yaml`, as an
 install does. An entry the plugin stops managing therefore stays in the file.
 
+Map fields do the same (`packageExtensions`, `allowedDeprecatedVersions`,
+`updateConfig`, `catalog`, `patchedDependencies`, `configDependencies`,
+`nodeDownloadMirrors`, and the `audit` and `update` sections). `export`
+merges the file's map over the managed one with the install-time strategy,
+so the file's value wins on a key both hold: a managed change to such a key
+does not reach `pnpm-workspace.yaml` until the file's entry is removed or the
+field is set to `rewrite`. Section list keys (`audit.ignore`) are unioned.
+
 - Pruning those entries is the user's job. Point them out; do not delete
   them from `pnpm-workspace.yaml` by hand.
 - To make export overwrite a field again, set it under `local` with
   `{ strategy: "rewrite" }`, e.g.
   `local: { publicHoistPattern: { strategy: "rewrite" } }`.
 - `{ strategy: "difference", value }` under `local` removes entries from the
-  kept file entries too, so a removed entry does not come back.
+  kept file entries too, so a removed entry does not come back. On a map
+  field, `value` names keys to remove: a list of key names, or a map whose
+  keys are removed.
 - A bare `local` value replaces the managed value, and the file's entries are
   still kept on top.
