@@ -15,19 +15,18 @@
 # the CLI directly: the check gate and --local are mutually exclusive, so
 # routing it through the check script is a usage error (exit 64).
 
-# The body runs in a subshell, so its `exit 0`, `set -e` and `cd` stay inside
-# it when this is pasted into an existing hook; `|| exit $?` still fails the
-# push when the gate fails.
+# The body runs in a subshell, so its `exit 0` and `cd` stay inside it when
+# this is pasted into an existing hook; `|| exit $?` still fails the push when
+# the gate fails. The steps are chained with `&&` rather than relying on
+# `set -e`, which bash ignores on the left of `||`: a failed build must stop
+# before `sync --local` reads a stale pnpmfile.
 (
 	# CI runs the same gate through the Catalog Sync workflow.
 	if [ -n "${CI:-}" ]; then
 		exit 0
 	fi
 
-	set -e
-
-	pnpm exec turbo run build --filter="<PLUGIN_PACKAGE>"
-
-	cd "<PLUGIN_DIR>"
-	pnpm exec rolldown-pnpm-config sync --local "<CONFIG_PATH>"
+	pnpm exec turbo run build --filter="<PLUGIN_PACKAGE>" &&
+		cd "<PLUGIN_DIR>" &&
+		pnpm exec rolldown-pnpm-config sync --local "<CONFIG_PATH>"
 ) || exit $?

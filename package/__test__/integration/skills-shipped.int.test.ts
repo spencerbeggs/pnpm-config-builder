@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Yaml } from "@effected/yaml";
@@ -98,7 +99,70 @@ describe("skill assets in source", () => {
 		for (const line of lines.slice(0, open)) expect(line === "" || line.startsWith("#"), line).toBe(true);
 		expect(lines.at(-1)).toBe(") || exit $?");
 		const body = lines.slice(open + 1, -1).join("\n");
-		for (const statement of ["exit 0", "set -e", "cd "]) expect(body).toContain(statement);
+		for (const statement of ["exit 0", "cd ", "&&"]) expect(body).toContain(statement);
+		// `set -e` is ignored on the left of `||`, so the steps must chain instead
+		expect(body).not.toMatch(/^\s*set -e/m);
+	});
+
+	describe("pre-push.sh behaviour with a fake pnpm", () => {
+		/** Run the hook with placeholders filled, a fake `pnpm` first on PATH, and CI unset. */
+		function runHook(opts: { failBuild: boolean; pasted?: boolean }) {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-pre-push-"));
+			const bin = join(dir, "bin");
+			const plugin = join(dir, "plugin");
+			mkdirSync(bin);
+			mkdirSync(plugin);
+			const marker = join(dir, "sync-ran");
+			writeFileSync(
+				join(bin, "pnpm"),
+				[
+					"#!/usr/bin/env bash",
+					'case "$*" in',
+					`  *"turbo run build"*) ${opts.failBuild ? "exit 3" : "exit 0"} ;;`,
+					`  *"sync --local"*) touch "${marker}"; exit 0 ;;`,
+					"esac",
+					"exit 0",
+					"",
+				].join("\n"),
+				{ mode: 0o755 },
+			);
+			const hook = readFileSync(join(assets, "pre-push.sh"), "utf8")
+				.split("<PLUGIN_PACKAGE>")
+				.join("@acme/plugin")
+				.split("<PLUGIN_DIR>")
+				.join(plugin)
+				.split("<CONFIG_PATH>")
+				.join("config.ts");
+			const script = join(dir, "pre-push");
+			// pasted into an existing hook: a line after the block must still run when the gate passes
+			writeFileSync(script, opts.pasted ? `${hook}\necho after-gate\n` : hook, { mode: 0o755 });
+			const { CI: _ci, ...env } = process.env;
+			const run = spawnSync("bash", [script], {
+				encoding: "utf8",
+				env: { ...env, PATH: `${bin}:${env.PATH ?? ""}` },
+			});
+			const synced = existsSync(marker);
+			rmSync(dir, { recursive: true, force: true });
+			return { run, synced };
+		}
+
+		it("exits non-zero and never runs sync when the build fails", () => {
+			const { run, synced } = runHook({ failBuild: true });
+			expect(run.status).toBe(3);
+			expect(synced).toBe(false);
+		});
+
+		it("runs the build, then sync, and exits 0 when both pass", () => {
+			const { run, synced } = runHook({ failBuild: false });
+			expect(run.status).toBe(0);
+			expect(synced).toBe(true);
+		});
+
+		it("lets a pasted hook carry on after the gate passes", () => {
+			const { run } = runHook({ failBuild: false, pasted: true });
+			expect(run.status).toBe(0);
+			expect(run.stdout).toContain("after-gate");
+		});
 	});
 
 	it("every `git diff --cached` in the workflow passes --no-renames", () => {
