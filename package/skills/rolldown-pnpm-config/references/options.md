@@ -67,7 +67,7 @@ excluded.
 | `floors` | `boolean` | `false` | Manage breaking-floor changesets (`.changeset/breaking-floor-*.md`). `sync --check` reports a `floors` section when they differ from the release plan; a write-mode `sync` raises them (writes or deletes the files) before reading the plan |
 | `local` | object | see below | The `sync --local` gate |
 | `local.pnpmfile` | `string` | `dist/prod/npm/pkg/pnpmfile.mjs` | The built pnpmfile `--local` imports, relative to the plugin package |
-| `local.catalogs` | `string[]` | every served catalog except `<catalog>` and `<catalog>:peers` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
+| `local.catalogs` | `string[]` | every served catalog except `<catalog>`, `<catalog>:peers` and `<catalog>:exact` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
 
 ### `local`
 

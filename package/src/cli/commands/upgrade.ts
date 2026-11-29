@@ -5,8 +5,8 @@ import { CliUi } from "@effected/cli-kit/ui";
 import { AtomicFile } from "@effected/files";
 import type { PartialReleaseAgeGate } from "@effected/pnpm";
 import { ReleaseAgeGate } from "@effected/pnpm";
-import type { Path } from "effect";
-import { Clock, Data, Effect, FileSystem, Option, Result } from "effect";
+import type { FileSystem, Path } from "effect";
+import { Clock, Data, Effect, Option, Result } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import type { VersionSource } from "../../catalogs.js";
 import { bareVersion } from "../../semver-util.js";
@@ -175,12 +175,18 @@ function writeSource(file: string, next: string): Effect.Effect<void, UpgradeErr
 export function readCatalogSource(
 	file: string,
 	catalog?: string,
-): Effect.Effect<{ source: string; entries: CatalogEntry[]; skipped: string[] }, UpgradeError, FileSystem.FileSystem> {
+): Effect.Effect<
+	{ source: string; entries: CatalogEntry[]; skipped: string[] },
+	UpgradeError,
+	FileSystem.FileSystem | Path.Path
+> {
 	return Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-		const source = yield* fs
-			.readFileString(file)
-			.pipe(Effect.mapError(() => new UpgradeError({ message: `Cannot read ${file}` })));
+		// `readText`, not `readFileString`: a leading byte order mark stays in
+		// `source`, so `writeSource` puts it back, and invalid UTF-8 fails the
+		// read instead of being rewritten as U+FFFD.
+		const { text: source } = yield* AtomicFile.readText(file).pipe(
+			Effect.mapError(() => new UpgradeError({ message: `Cannot read ${file}` })),
+		);
 		const { entries, skipped, skippedRefs, catalogs } = yield* Effect.try({
 			try: () => discoverCatalogEntries(source, file),
 			catch: (e) => new UpgradeError({ message: Fmt.describe(e) }),
@@ -697,7 +703,7 @@ export function runUpgradePreview(opts: {
 }): Effect.Effect<
 	{ readonly doc: Document; readonly unresolved: readonly string[]; readonly causes: ReadonlyMap<string, string> },
 	UpgradeError,
-	FileSystem.FileSystem
+	FileSystem.FileSystem | Path.Path
 > {
 	return Effect.gen(function* () {
 		const { source, entries } = yield* readCatalogSource(opts.file, opts.catalog);

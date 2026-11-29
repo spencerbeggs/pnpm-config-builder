@@ -25,11 +25,12 @@ const sync = (over: Partial<ResolvedSync> = {}): ResolvedSync => ({
 const served = {
 	effected: { a: "^1.0.0" },
 	"effected:peers": { a: "^1.0.0" },
+	"effected:exact": { a: "1.0.0" },
 	"effected:build": { tsdown: "^0.17.0", only: "^1.0.0" },
 };
 
 describe("exportedCatalogNames", () => {
-	it("defaults to every served catalog except the sync catalog and its peers", () => {
+	it("defaults to every served catalog except the sync catalog and its :peers and :exact twins", () => {
 		assert.deepStrictEqual(exportedCatalogNames(served, sync()), ["effected:build"]);
 	});
 	it("lets an explicit localCatalogs win", () => {

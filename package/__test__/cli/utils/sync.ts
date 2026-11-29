@@ -79,7 +79,11 @@ const presentation = Layer.mergeAll(
  * `rolldown-pnpm-config sync <args>` under a non-interactive session; resolves
  * to its exit, stdout, stderr and the exit code `CliExit` recorded.
  */
-export const syncCli = (args: ReadonlyArray<string>, resolver: Layer.Layer<RegistryResolver> = stubResolverLayer({})) =>
+export const syncCli = (
+	args: ReadonlyArray<string>,
+	resolver: Layer.Layer<RegistryResolver> = stubResolverLayer({}),
+	cwd = "/",
+) =>
 	Effect.gen(function* () {
 		const session = yield* CliUiTest.session({ color: "none", interactive: false });
 		const run = Effect.gen(function* () {
@@ -92,7 +96,7 @@ export const syncCli = (args: ReadonlyArray<string>, resolver: Layer.Layer<Regis
 			Effect.provide(presentation),
 			Effect.provide(resolver),
 			Effect.provide(CliExit.layer),
-			Effect.provideService(WorkingDirectory, "/"),
+			Effect.provideService(WorkingDirectory, cwd),
 			Effect.provide(NodeServices.layer),
 			Effect.forkScoped,
 			Effect.flatMap(Fiber.join),
