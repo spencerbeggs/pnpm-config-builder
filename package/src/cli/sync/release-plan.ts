@@ -1,6 +1,6 @@
 import { ReleasePlan } from "@effected/changesets";
 import { WorkspaceDiscovery, WorkspaceRoot } from "@effected/workspaces";
-import { Data, Effect, FileSystem, Layer, Path } from "effect";
+import { Data, Effect, Layer } from "effect";
 
 /**
  * Package name to the version changesets would release it at. `type: "none"`
@@ -19,6 +19,15 @@ export type ReleasePlanMap = ReadonlyMap<string, string>;
 export class ReleasePlanError extends Data.TaggedError("ReleasePlanError")<{ readonly message: string }> {}
 
 /**
+ * Workspace discovery rooted at `rootDir`, for the release-plan reads. Needs
+ * `FileSystem` and `Path` from the caller; it exposes only `WorkspaceDiscovery`.
+ *
+ * @internal
+ */
+export const discoveryLayer = (rootDir: string) =>
+	WorkspaceDiscovery.layer({ cwd: rootDir }).pipe(Layer.provide(WorkspaceRoot.layer));
+
+/**
  * Every package changesets would release from `rootDir`, and the version it
  * would get, ripples included.
  *
@@ -34,15 +43,8 @@ export class ReleasePlanError extends Data.TaggedError("ReleasePlanError")<{ rea
  * @internal
  */
 export const readReleasePlan = Effect.fn("Sync.readReleasePlan")(function* (rootDir: string) {
-	const fs = yield* FileSystem.FileSystem;
-	const path = yield* Path.Path;
-	const platform = Layer.mergeAll(Layer.succeed(FileSystem.FileSystem)(fs), Layer.succeed(Path.Path)(path));
-	const discovery = WorkspaceDiscovery.layer({ cwd: rootDir }).pipe(
-		Layer.provide(WorkspaceRoot.layer),
-		Layer.provideMerge(platform),
-	);
 	const plan = yield* ReleasePlan.read(rootDir).pipe(
-		Effect.provide(discovery),
+		Effect.provide(discoveryLayer(rootDir)),
 		Effect.mapError((error) => new ReleasePlanError({ message: `Release plan could not be read: ${error.message}` })),
 	);
 	const versions = new Map<string, string>();
