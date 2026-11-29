@@ -4,3 +4,7 @@
 # second identity for rolldown's Plugin type, causing exactOptionalPropertyTypes
 # mismatches when consumers also use rolldown through their own bundler).
 dtsExternals = ["rolldown"]
+
+# Ship agent skills so pnpm discovers them (skills/<name>/SKILL.md in the
+# published package). A directory keeps its own basename under pkg/.
+copy = ["skills"]
