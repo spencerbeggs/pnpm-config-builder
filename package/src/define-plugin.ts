@@ -12,10 +12,13 @@ import type { Enforcement } from "./runtime/types.js";
 export type FieldInput<T> = T | { readonly value: T; readonly enforcement?: Enforcement };
 
 /**
- * Per-field local merge directive applied only by `rolldown-pnpm-config export`.
- * All keys optional: `value` alone overwrites; `strategy` unions/differences
- * `value` with the managed value; `preserve` (overrides only) keeps existing
- * file entries whose value starts with a listed protocol.
+ * Per-field local merge directive applied only by `rolldown-pnpm-config export`
+ * (and shown by `preview`). All keys optional: `value` alone overwrites the
+ * managed value; `strategy` `union` or `merge` adds `value` to it and
+ * `difference` removes `value` from it; `rewrite` carries no value, keeps the
+ * managed value and stops a union field keeping the file's own entries;
+ * `preserve` (`overrides` only) lists the protocols whose existing file entries
+ * are kept (default `file`, `link`, `workspace`, `portal`).
  *
  * @public
  */
@@ -37,20 +40,33 @@ export interface SyncConfig {
 	readonly catalog: string;
 	/** Which workspace packages are synced. */
 	readonly members: {
-		/** Package-name glob selecting the members, e.g. `"@effected/*"`. */
+		/** Glob over package names selecting the members, e.g. `"@effected/*"`. */
 		readonly scope: string;
-		/** Explicit package names, narrowing the scope. */
+		/**
+		 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
+		 * package names, narrowing which workspace packages are discovered. Omitted,
+		 * every workspace package in the scope is considered.
+		 */
 		readonly packages?: readonly string[];
-		/** Package names left out of the scope. */
+		/** Package names or globs over package names left out of the scope. */
 		readonly exclude?: readonly string[];
 	};
 	/** The running-list changeset (default `.changeset/catalog-sync.md`, bump `patch`). */
 	readonly changeset?: { readonly path?: string; readonly bump?: "patch" | "minor" };
 	/** The commit message (scope defaults to the catalog name; file `.changeset/catalog-sync.commit.txt`). */
 	readonly commit?: { readonly scope?: string; readonly messagePath?: string };
-	/** Also report breaking-floor moves (default `false`). */
+	/**
+	 * Manage the breaking-floor changesets (`.changeset/breaking-floor-*.md`)
+	 * (default `false`). `sync --check` only reports a floor section when those
+	 * files differ from the ones the release plan derives; a write-mode `sync`
+	 * raises them, writing or deleting the files, before it reads the plan.
+	 */
 	readonly floors?: boolean;
-	/** The `--local` check: the built pnpmfile and the catalogs to compare (default: all but the sync catalog). */
+	/**
+	 * The `--local` check: the built pnpmfile (default `dist/prod/npm/pkg/pnpmfile.mjs`)
+	 * and the catalogs to compare with `pnpm-workspace.yaml` (default: every
+	 * served catalog except the sync catalog and its `:peers` twin).
+	 */
 	readonly local?: { readonly pnpmfile?: string; readonly catalogs?: readonly string[] };
 }
 
@@ -76,9 +92,10 @@ export interface PluginConfig {
 	 */
 	readonly sync?: SyncConfig;
 	/**
-	 * Export-only overrides. Each field set here replaces the corresponding
-	 * generated field when running `rolldown-pnpm-config export`. Ignored by the
-	 * build and the shipped pnpmfile.
+	 * Export-only overrides. Each field set here replaces, or with a
+	 * {@link LocalDirective} merges into, the corresponding generated field when
+	 * running `rolldown-pnpm-config export` or `preview`. Ignored by the build
+	 * and the shipped pnpmfile.
 	 */
 	readonly local?: {
 		/**
