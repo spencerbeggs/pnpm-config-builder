@@ -134,6 +134,17 @@ describe("checkMembership", () => {
 			}),
 		),
 	);
+
+	it.effect("ignores non-scope catalog entries when nothing is publishable", () =>
+		run(
+			Effect.gen(function* () {
+				const result = yield* checkMembership(configWith('"left-pad": "^1.0.0"'), ROOT, sync({ exclude: ["@x/*"] }));
+				expect(result.missing).toEqual([]);
+				expect(result.publishable).toEqual([]);
+				expect(result.catalogued).toEqual(["left-pad"]);
+			}),
+		),
+	);
 });
 
 describe("membershipMessage", () => {

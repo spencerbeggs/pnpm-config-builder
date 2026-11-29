@@ -121,9 +121,11 @@ export const checkMembership = Effect.fn("Sync.checkMembership")(function* (
 	const publishable = yield* publishableMembers(rootDir, sync, pluginName);
 	const { entries } = yield* readCatalogSource(configFile, sync.catalog);
 	const catalogued = entries.map((entry) => entry.pkg);
-	if (publishable.length === 0 && catalogued.length > 0) {
+	const scope = yield* Effect.fromResult(compile(sync.scope));
+	const inScope = catalogued.filter((name) => scope.matches(name));
+	if (publishable.length === 0 && inScope.length > 0) {
 		return yield* new SyncWorkspaceError({
-			message: `no publishable package matches ${sync.scope}, yet the \`${sync.catalog}\` catalog names ${catalogued.length}: a member that is \`private\` without \`publishConfig.access: "public"\` is not publishable`,
+			message: `no publishable package matches ${sync.scope}, yet the \`${sync.catalog}\` catalog names ${inScope.length}: a member that is \`private\` without \`publishConfig.access: "public"\` is not publishable`,
 		});
 	}
 	const named = new Set(catalogued);
