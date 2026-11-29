@@ -26,6 +26,35 @@ export interface LocalDirective<T> {
 }
 
 /**
+ * The `sync` block: how `rolldown-pnpm-config sync` keeps a consuming
+ * workspace's members in step with one catalog. Read statically by the CLI;
+ * the build and the shipped pnpmfile ignore it.
+ *
+ * @public
+ */
+export interface SyncConfig {
+	/** The catalog the members' dependencies are synced to. */
+	readonly catalog: string;
+	/** Which workspace packages are synced. */
+	readonly members: {
+		/** Package-name glob selecting the members, e.g. `"@effected/*"`. */
+		readonly scope: string;
+		/** Explicit package names, narrowing the scope. */
+		readonly packages?: readonly string[];
+		/** Package names left out of the scope. */
+		readonly exclude?: readonly string[];
+	};
+	/** The running-list changeset (default `.changeset/catalog-sync.md`, bump `patch`). */
+	readonly changeset?: { readonly path?: string; readonly bump?: "patch" | "minor" };
+	/** The commit message (scope defaults to the catalog name; file `.changeset/catalog-sync.commit.txt`). */
+	readonly commit?: { readonly scope?: string; readonly messagePath?: string };
+	/** Also report breaking-floor moves (default `false`). */
+	readonly floors?: boolean;
+	/** The `--local` check: the built pnpmfile and the catalogs to compare (default: all but the sync catalog). */
+	readonly local?: { readonly pnpmfile?: string; readonly catalogs?: readonly string[] };
+}
+
+/**
  * The declarative plugin configuration.
  *
  * @public
@@ -42,6 +71,11 @@ export interface PluginConfig {
 	/** The catalogs to inject into pnpm config, keyed by catalog name. */
 	readonly catalogs: Record<string, CatalogDeclaration>;
 	/**
+	 * Configuration for `rolldown-pnpm-config sync`. Read statically by the CLI;
+	 * not a pnpm setting, so it never reaches the base or the pnpmfile.
+	 */
+	readonly sync?: SyncConfig;
+	/**
 	 * Export-only overrides. Each field set here replaces the corresponding
 	 * generated field when running `rolldown-pnpm-config export`. Ignored by the
 	 * build and the shipped pnpmfile.
@@ -54,7 +88,7 @@ export interface PluginConfig {
 		 */
 		readonly localPatchesDir?: string;
 	} & {
-		readonly [K in Exclude<keyof PluginConfig, "overridesFromCatalogs">]?:
+		readonly [K in Exclude<keyof PluginConfig, "overridesFromCatalogs" | "sync">]?:
 			| PluginConfig[K]
 			| LocalDirective<PluginConfig[K]>;
 	};

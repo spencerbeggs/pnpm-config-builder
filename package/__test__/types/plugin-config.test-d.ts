@@ -48,10 +48,10 @@ type MutualExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : fa
 
 // 1) Key coverage: PluginConfig's keys (minus catalogs, the export-only
 //    `local` key, the metadata-only `name` key, and the build-time
-//    `overridesFromCatalogs` directive, which is folded under `overrides` and is
+//    `overridesFromCatalogs` directive and the CLI-only `sync` block, which are folded under `overrides` and is
 //    not a pnpm field) exactly equal the value-checked descriptor keys plus
 //    publicHoistPattern.
-type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "overridesFromCatalogs">;
+type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "overridesFromCatalogs" | "sync">;
 type DerivedKeys = keyof DerivedPluginConfig | "publicHoistPattern" | "peerDependencyRules" | "patchedDependencies";
 type _AssertKeyCoverage = Expect<Mutual<AuthoredKeys, DerivedKeys>>;
 
