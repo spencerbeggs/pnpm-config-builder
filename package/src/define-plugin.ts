@@ -157,8 +157,14 @@ export interface PluginConfig {
 	 * are the consumer's when set.
 	 */
 	readonly audit?: FieldInput<PnpmSettingType<"audit">>;
-	/** Security version overrides, keyed by package selector. */
-	readonly overrides?: FieldInput<Record<string, string>>;
+	/**
+	 * Security version overrides, keyed by package selector. Also accepts pnpm
+	 * 12's nested form, `{ rules, unused? }`: `rules` ships as `overrides` and
+	 * `unused` as `warnUnusedOverrides`.
+	 */
+	readonly overrides?: FieldInput<PnpmSettingType<"overrides">>;
+	/** Whether pnpm warns about overrides no dependency matches; also written as `overrides.unused`. */
+	readonly warnUnusedOverrides?: FieldInput<PnpmSettingType<"warnUnusedOverrides">>;
 	/**
 	 * Derive `overrides` from a catalog (or several), pinning every member of a
 	 * release family to its exact catalog version across the whole consumer
@@ -198,7 +204,11 @@ export interface PluginConfig {
 	 * the managed one; the other keys are the consumer's when set.
 	 */
 	readonly update?: FieldInput<PnpmSettingType<"update">>;
-	/** Default version catalog entries merged as a single `default` catalog. */
+	/**
+	 * The default version catalog. Ships as `catalogs.default` and is a full
+	 * catalog: pnpm 12's nested form with `entries`, `mode`, `defaultSaveTarget`
+	 * and `unused` keys is also accepted.
+	 */
 	readonly catalog?: FieldInput<PnpmSettingType<"catalog">>;
 	/** Whether any resolution fails when a package violates minimum-release-age. */
 	readonly minimumReleaseAgeStrict?: FieldInput<PnpmSettingType<"minimumReleaseAgeStrict">>;
@@ -321,6 +331,10 @@ export interface PluginConfig {
 	readonly nodeDownloadMirrors?: FieldInput<PnpmSettingType<"nodeDownloadMirrors">>;
 	/** Controls how dependencies are resolved against entries defined in the catalogs field. */
 	readonly catalogMode?: FieldInput<PnpmSettingType<"catalogMode">>;
+	/** Whether pnpm prunes catalog entries no project uses; also written as `catalog.unused`. */
+	readonly catalogPrune?: FieldInput<PnpmSettingType<"catalogPrune">>;
+	/** The catalog a newly saved dependency goes into; also written as `catalog.defaultSaveTarget`. */
+	readonly saveCatalogName?: FieldInput<PnpmSettingType<"saveCatalogName">>;
 	/** Whether pnpm removes catalog entries that are not used by any project in the workspace. */
 	readonly cleanupUnusedCatalogs?: FieldInput<PnpmSettingType<"cleanupUnusedCatalogs">>;
 	/** Whether workspace packages are linked from the workspace, not downloaded from the registry. */

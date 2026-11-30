@@ -278,6 +278,9 @@ means (from the pnpm settings catalog). Each takes a bare value or
 | `nodeVersion` | `scalar` | `absent` | Node.js version used when checking a package's `engines` field. |
 | `nodeDownloadMirrors` | `mapChildWins` | `absent` | Custom Node.js download mirrors, keyed by release channel (`release`, `rc`, `nightly`, ...), each value the complete base URL for its channel. |
 | `catalogMode` | `scalar` | `absent` | Whether and how `pnpm add` adds dependencies to the default catalog. |
+| `catalogPrune` | `scalar` | `absent` | Whether pnpm prunes catalog entries no project uses; also written as `catalog.unused`. |
+| `saveCatalogName` | `scalar` | `absent` | The catalog a newly saved dependency goes into; also written as `catalog.defaultSaveTarget`. |
+| `warnUnusedOverrides` | `scalar` | `absent` | Whether pnpm warns about overrides no dependency matches; also written as `overrides.unused`. |
 | `cleanupUnusedCatalogs` | `scalar` | `absent` | Former name of `catalogPrune`, which removes catalog entries no project uses; `catalogPrune` wins when both are set. |
 | `linkWorkspacePackages` | `scalar` | `absent` | Whether a bare version range resolves to a matching workspace package: `true`, `false`, or `deep` to link in dependencies of dependencies too. |
 | `preferWorkspacePackages` | `scalar` | `absent` | When `true`, prefer a workspace package over a registry pick even when the registry version is newer than the workspace one. |
