@@ -214,6 +214,8 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 		resolver: opts.resolver,
 		workspaceResolver: opts.workspaceResolver,
 		catalog: sync.catalog,
+		// sync moves workspace entries only; npm entries are upgrade's.
+		owns: "workspace",
 	});
 
 	// 6. Ripples, from the config as the upgrade left it.
@@ -350,6 +352,7 @@ function versionsSection(
 		resolver: opts.resolver,
 		workspaceResolver: opts.workspaceResolver,
 		catalog: sync.catalog,
+		owns: "workspace",
 		dryRun: true,
 	}).pipe(
 		Effect.result,

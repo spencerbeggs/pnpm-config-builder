@@ -49,3 +49,26 @@ describe("buildWalkItems", () => {
 		}),
 	);
 });
+
+describe("buildWalkItems read-only rows", () => {
+	it.effect("marks a workspace entry read-only with only its current version", () =>
+		Effect.gen(function* () {
+			const [item] = yield* run(
+				[
+					entry({
+						pkg: "@fix/bumped",
+						currentRange: "^0.2.0",
+						source: "workspace",
+						strategy: "lock-minor",
+						peer: { value: "^0.1.0", span: [20, 28] },
+					}),
+				],
+				{ "workspace:@fix/bumped": ["0.3.0"], "@fix/bumped": ["0.3.0"] },
+			);
+			expect(item.readOnly).toBe(true);
+			expect(item.candidates.map((c) => c.kind)).toEqual(["keep"]);
+			expect(item.driftPeer).toBeNull();
+			expect(item.upToDate).toBe(true);
+		}),
+	);
+});

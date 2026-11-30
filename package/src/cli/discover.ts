@@ -2,6 +2,7 @@ import { Data } from "effect";
 import { parseSync } from "oxc-parser";
 import type { PeerStrategy, VersionSource } from "../catalogs.js";
 import { REWRITABLE_RANGE_RE } from "../catalogs.js";
+import { familyMembership } from "../plugin/families.js";
 import type { Node } from "./ast.js";
 import { findPluginArg, keyName, prop } from "./ast.js";
 import type { CatalogEntry } from "./types.js";
@@ -12,6 +13,30 @@ import type { CatalogEntry } from "./types.js";
  * @internal
  */
 export class DiscoverError extends Data.TaggedError("DiscoverError")<{ readonly message: string }> {}
+
+/** The string literals of an array literal; any other element is left out. */
+function stringList(node: Node | undefined): string[] {
+	if (node?.type !== "ArrayExpression") return [];
+	return ((node.elements as (Node | null)[]) ?? []).flatMap((el) =>
+		el?.type === "Literal" && typeof el.value === "string" ? [el.value] : [],
+	);
+}
+
+/**
+ * Read one catalog's `families` literal: each family whose `name` is a string
+ * literal, with the string literals of its `members` and `exclude`. A family
+ * written any other way is not read; the build still checks it.
+ */
+function readFamilies(decl: Node): { name: string; members: string[]; exclude: string[] }[] {
+	const list = prop(decl, "families");
+	if (list?.type !== "ArrayExpression") return [];
+	return ((list.elements as (Node | null)[]) ?? []).flatMap((el) => {
+		if (el?.type !== "ObjectExpression") return [];
+		const name = prop(el, "name");
+		if (name?.type !== "Literal" || typeof name.value !== "string") return [];
+		return [{ name: name.value, members: stringList(prop(el, "members")), exclude: stringList(prop(el, "exclude")) }];
+	});
+}
 
 function operatorOf(range: string): "^" | "~" | "" {
 	if (range.startsWith("^")) return "^";
@@ -30,6 +55,10 @@ function operatorOf(range: string): "^" | "~" | "" {
  * range, a peer with no string literal, an entry still written with `range`)
  * is reported in `skipped` as
  * `<catalog>.<pkg>` and never throws.
+ * Each entry also carries the `family` that locks it, read statically from
+ * its catalog's `families` (string literals only) and expanded over the
+ * catalog's package names by `familyMembership`; `families` names every
+ * family so read, in source order, so `--family` can tell a typo.
  * `catalogs` names every declared catalog in source order, including one
  * that yields no entries, so `--catalog` can tell an empty catalog from a
  * typo. `skippedRefs` carries the same skips as `{ catalog, pkg }` pairs, so
@@ -46,6 +75,7 @@ export function discoverCatalogEntries(
 	skipped: string[];
 	skippedRefs: { catalog: string; pkg: string }[];
 	catalogs: string[];
+	families: string[];
 } {
 	const result = parseSync(filename, source);
 	if (result.errors.length > 0) {
@@ -55,9 +85,10 @@ export function discoverCatalogEntries(
 	const entries: CatalogEntry[] = [];
 	const skippedRefs: { catalog: string; pkg: string }[] = [];
 	const declared: string[] = [];
+	const declaredFamilies: string[] = [];
 	// Walk one catalog's package map. A value is a range literal or, in a
 	// named catalog, a range object; anything not rewritable is skipped.
-	const walkPackages = (catalog: string, packages: Node) => {
+	const walkPackages = (catalog: string, packages: Node, membership: ReadonlyMap<string, string> = new Map()) => {
 		for (const pkgProp of (packages.properties as Node[]) ?? []) {
 			if (pkgProp.type !== "Property") continue;
 			const pkg = keyName(pkgProp.key as Node);
@@ -108,6 +139,7 @@ export function discoverCatalogEntries(
 			}
 
 			const currentRange = rangeNode.value as string;
+			const family = membership.get(pkg);
 
 			entries.push({
 				catalog,
@@ -120,6 +152,7 @@ export function discoverCatalogEntries(
 					: {}),
 				...(strategy ? { strategy } : {}),
 				...(source ? { source } : {}),
+				...(family !== undefined ? { family } : {}),
 			});
 		}
 	};
@@ -129,6 +162,7 @@ export function discoverCatalogEntries(
 		skipped: skippedRefs.map((r) => `${r.catalog}.${r.pkg}`),
 		skippedRefs,
 		catalogs: declared,
+		families: declaredFamilies,
 	});
 
 	const arg = findPluginArg(program);
@@ -145,7 +179,13 @@ export function discoverCatalogEntries(
 			if (decl.type !== "ObjectExpression") continue;
 			const packages = prop(decl, "packages");
 			if (packages?.type !== "ObjectExpression") continue;
-			walkPackages(catalog, packages);
+			const families = readFamilies(decl);
+			declaredFamilies.push(...families.map((f) => f.name));
+			const names = ((packages.properties as Node[]) ?? []).flatMap((p) => {
+				const name = p.type === "Property" ? keyName(p.key as Node) : undefined;
+				return name === undefined ? [] : [name];
+			});
+			walkPackages(catalog, packages, familyMembership(families, names));
 		}
 	}
 

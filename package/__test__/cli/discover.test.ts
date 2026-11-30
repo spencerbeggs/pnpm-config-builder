@@ -167,4 +167,27 @@ PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effected: { exact: true, packa
 		// A non-derivable range is skipped by upgrade as before; its explicit exact is the author's.
 		expect(skipped).toEqual(["effected.wide"]);
 	});
+	it("reports each entry's family, read statically from families, with exclude winning", () => {
+		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+PnpmConfigPlugin({ name: "@test/cfg", catalogs: {
+ fx: {
+  packages: { effect: "4.1.7", "@effect/sql": "4.1.7", "@effect/tsgo": "0.1.0", typescript: "^5.9.0" },
+  families: [
+   { name: "effect", members: ["effect", "@effect/*"], exclude: ["@effect/tsgo"] },
+   { name: "tsgo", members: ["@effect/tsgo"] },
+  ],
+ },
+ other: { packages: { effect: "^4.0.0" } },
+} });`;
+		const { entries, families } = discoverCatalogEntries(src, "c.ts");
+		expect(entries.map((e) => [e.catalog, e.pkg, e.family])).toEqual([
+			["fx", "effect", "effect"],
+			["fx", "@effect/sql", "effect"],
+			["fx", "@effect/tsgo", "tsgo"],
+			["fx", "typescript", undefined],
+			// Membership is per catalog: the same name elsewhere is not locked.
+			["other", "effect", undefined],
+		]);
+		expect(families).toEqual(["effect", "tsgo"]);
+	});
 });

@@ -125,7 +125,10 @@ describe("sync --check", () => {
 
 	it.effect("a resolver failure is an error section, not drift; the other sections are still evaluated", () =>
 		Effect.gen(function* () {
-			const root = scratch(configSource({ bFromRegistry: true }));
+			// sync resolves workspace entries only, so the failing read is a
+			// workspace entry naming a package outside the workspace.
+			const missing = '   "@x/missing": { dependency: "^1.0.0", source: "workspace" },\n';
+			const root = scratch(configSource({ bFromRegistry: true }).replace('   "@x/a":', `${missing}   "@x/a":`));
 			const doc = yield* check(root, { failVersions: ["@x/b"] });
 			expect(doc.evaluated).toBe(false);
 			const versions = sectionOf(doc.sections, "versions");

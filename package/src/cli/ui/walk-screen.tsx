@@ -16,6 +16,7 @@ import {
 	peerFor,
 	tableDecisions,
 	tableLayout,
+	tableRows,
 	tableStep,
 } from "../walk-reducer.js";
 import type { Decision, WalkItem } from "../walk-types.js";
@@ -29,16 +30,23 @@ export interface WalkScreenProps {
 	readonly unresolved: readonly string[];
 	/** Per-catalog interop models: enable live peer-floor + conflict recompute as picks change. */
 	readonly interopModels: ReadonlyMap<string, GroupModel>;
+	/** Family groups to show opened at the start (`upgrade --family`). */
+	readonly open?: readonly string[];
 }
 
-/** The table's keys: arrows (or vim keys) to move and pick, Enter to finish. Esc and Ctrl-C are the host's. */
-function walkKeys(dryRun: boolean): KeyTable<TableKey> {
+/**
+ * The table's keys: arrows (or vim keys) to move and pick, Enter to finish,
+ * and space to open a family group, listed only when a group exists so the
+ * help line keeps its width. Esc and Ctrl-C are the host's.
+ */
+function walkKeys(dryRun: boolean, families: boolean): KeyTable<TableKey> {
 	return KeyTable.make<TableKey>([
 		{ keys: ["up", { char: "k" }], action: "up", help: "previous" },
 		{ keys: ["down", { char: "j" }], action: "down", help: "next" },
 		{ keys: ["left", { char: "h" }], action: "left", help: "older" },
 		{ keys: ["right", { char: "l" }], action: "right", help: "newer" },
 		{ keys: ["enter"], action: "submit", help: dryRun ? "preview" : "update" },
+		...(families ? [{ keys: ["space" as const], action: "toggle" as const, help: "family" }] : []),
 	]);
 }
 
@@ -54,14 +62,20 @@ function chromeHeight(props: WalkScreenProps): number {
 /**
  * The interactive upgrade table. Every package is one row; each row is a radio
  * group over its candidates with keep (index 0) preselected, so the default
- * state of the table applies nothing. Enter resolves the screen with one
+ * state of the table applies nothing. A workspace entry is a read-only row
+ * showing its current version, which the cursor skips (`sync` moves it). A
+ * locked family is one group row; its members are listed, and selectable,
+ * only once the group is opened (space, or right; left closes it). Enter resolves the screen with one
  * decision per row; Esc and Ctrl-C cancel it (the host's `Cancelled`).
  *
  * @internal
  */
 export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
-	const { items, dryRun, unresolved, interopModels } = props;
-	const keys = walkKeys(dryRun);
+	const { items, dryRun, unresolved, interopModels, open = [] } = props;
+	const keys = walkKeys(
+		dryRun,
+		items.some((i) => i.entry.family !== undefined),
+	);
 	return ({ resolve }) => {
 		const Walk = (): ReactElement => {
 			// The ref is the table's current state; `state` only drives the render.
@@ -69,7 +83,7 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 			// re-renders, so stepping from the ref (not a render closure) keeps a
 			// pasted or fast-typed burst correct — and resolving here, outside a state
 			// updater, keeps the host's update out of React's render.
-			const table = useRef<TableState>(initTable(items));
+			const table = useRef<TableState>(initTable(items, open));
 			const [state, setState] = useState<TableState>(table.current);
 			const { columns, rows: termRows } = useTerminalSize();
 
@@ -91,10 +105,11 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 
 			// Scroll the window to keep the cursor visible. Catalog headers share the
 			// window, so reserve a line for each catalog; never fewer than three rows.
+			const tableRowsNow = tableRows(items, state.open);
 			const catalogs = new Set(items.map((i) => i.entry.catalog)).size;
-			const height = Math.max(3, Math.min(items.length, termRows - chromeHeight(props) - catalogs));
-			const start = Math.max(0, Math.min(state.cursor - Math.floor(height / 2), items.length - height));
-			const visible = items.slice(start, start + height);
+			const height = Math.max(3, Math.min(tableRowsNow.length, termRows - chromeHeight(props) - catalogs));
+			const start = Math.max(0, Math.min(state.cursor - Math.floor(height / 2), tableRowsNow.length - height));
+			const visible = tableRowsNow.slice(start, start + height);
 
 			// Live interop peer floors + conflicts, recomputed from the CURRENT picks so
 			// changing any member's version instantly updates every dependent's peer and
@@ -112,17 +127,45 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 
 			const rows: ReactElement[] = [];
 			let lastCatalog: string | null = null;
-			visible.forEach((item, offset) => {
-				const i = start + offset;
-				if (item.entry.catalog !== lastCatalog) {
-					lastCatalog = item.entry.catalog;
+			visible.forEach((row, offset) => {
+				const onCursor = start + offset === state.cursor;
+				const rowCatalog = row.kind === "group" ? row.catalog : items[row.index].entry.catalog;
+				if (rowCatalog !== lastCatalog) {
+					lastCatalog = rowCatalog;
 					rows.push(
 						<Text key={`cat-${lastCatalog}`}>
 							<Styled token="muted">{`  ── catalog: ${Fmt.sanitize(lastCatalog)} ──`}</Styled>
 						</Text>,
 					);
 				}
-				const onCursor = i === state.cursor;
+				const cursorMark = onCursor ? <Styled token="accent">❯ </Styled> : "  ";
+				if (row.kind === "group") {
+					const isOpen = state.open.includes(row.family);
+					const newer = row.members.filter((m) => !items[m].upToDate).length;
+					const detail = `${Fmt.plural(row.members.length, "member")}, locked${newer > 0 ? `, ${newer} newer` : ""}`;
+					rows.push(
+						<Text key={`fam-${row.family}`} wrap="truncate-end">
+							{cursorMark}
+							<Text bold={onCursor}>{`${isOpen ? "▾" : "▸"} family: ${Fmt.sanitize(row.family)}`}</Text>
+							<Styled token="muted">{`  (${detail}${isOpen ? "" : "; space opens"})`}</Styled>
+						</Text>,
+					);
+					return;
+				}
+				const i = row.index;
+				const item = items[i];
+				if (item.readOnly === true) {
+					// Context only: its current version, never a candidate to pick.
+					rows.push(
+						<Text key={`${item.entry.catalog}/${item.entry.pkg}`} wrap="truncate-end">
+							{"  "}
+							<Styled token="muted">
+								{`${Fmt.pad(Fmt.sanitize(item.entry.pkg), pkgWidth + 2)}${Fmt.sanitize(item.entry.currentRange)}  (workspace; sync moves it)`}
+							</Styled>
+						</Text>,
+					);
+					return;
+				}
 				const pick = state.picks[i] ?? 0;
 				const candidates = displayCandidates(item);
 				const chosen = candidates[pick];
@@ -137,7 +180,7 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 				// aligned, and a row wider than the terminal is cut at the end, not wrapped.
 				rows.push(
 					<Text key={`${item.entry.catalog}/${item.entry.pkg}`} wrap="truncate-end">
-						{onCursor ? <Styled token="accent">❯ </Styled> : "  "}
+						{cursorMark}
 						<Text bold={onCursor}>{Fmt.pad(Fmt.sanitize(item.entry.pkg), pkgWidth + 2)}</Text>
 						{candidates.map((c, ci) => {
 							const t = cellTone(c, ci === pick);

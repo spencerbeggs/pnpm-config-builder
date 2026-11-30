@@ -14,6 +14,8 @@ export interface CatalogEntry {
 	readonly strategy?: PeerStrategy;
 	/** Where the next range resolves from; absent means npm. */
 	readonly source?: VersionSource;
+	/** The locked family the entry belongs to, read from its catalog's `families`; absent when it is in none. */
+	readonly family?: string;
 }
 
 /**

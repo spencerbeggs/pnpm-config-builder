@@ -1,4 +1,3 @@
-import { dirname } from "node:path";
 import type { Document } from "@effected/cli-kit";
 import { CliDoc, CliExit, CliFormat, CliInteractive, CliMessage, Doc, Fmt } from "@effected/cli-kit";
 import { CliUi } from "@effected/cli-kit/ui";
@@ -35,7 +34,6 @@ import { versionKeyOf } from "../version-key.js";
 import { buildWalkItems } from "../walk-plan.js";
 import type { Decision, WalkItem } from "../walk-types.js";
 import type { SkippedChangeset, WorkspaceResolver } from "../workspace-resolve.js";
-import { findWorkspaceRoot, makeWorkspaceResolver } from "../workspace-resolve.js";
 
 /**
  * Typed failure raised when the upgrade run cannot complete.
@@ -120,6 +118,8 @@ export interface CheckDriftRow {
 	/** The new range, absent for a peer-only resync (the range itself is unchanged). */
 	readonly to?: string;
 	readonly source: VersionSource;
+	/** The locked family the entry belongs to, when it is in one. */
+	readonly family?: string;
 }
 
 /**
@@ -133,6 +133,12 @@ export interface UpgradeRunResult {
 	readonly conflicts: InteropConflict[];
 	readonly rejected: RejectedEdit[];
 	readonly changed: CheckDriftRow[];
+	/**
+	 * Locked family members a newer version is on offer for, which the run left
+	 * alone because `families` did not name their family. Informational only:
+	 * `--check` reports them and still exits 0.
+	 */
+	readonly locked: CheckDriftRow[];
 }
 
 /** The registry-resolver shape `runUpgrade` reads versions, times and peers through. @internal */
@@ -176,7 +182,7 @@ export function readCatalogSource(
 	file: string,
 	catalog?: string,
 ): Effect.Effect<
-	{ source: string; entries: CatalogEntry[]; skipped: string[] },
+	{ source: string; entries: CatalogEntry[]; skipped: string[]; families: string[] },
 	UpgradeError,
 	FileSystem.FileSystem | Path.Path
 > {
@@ -187,11 +193,11 @@ export function readCatalogSource(
 		const { text: source } = yield* AtomicFile.readText(file).pipe(
 			Effect.mapError(() => new UpgradeError({ message: `Cannot read ${file}` })),
 		);
-		const { entries, skipped, skippedRefs, catalogs } = yield* Effect.try({
+		const { entries, skipped, skippedRefs, catalogs, families } = yield* Effect.try({
 			try: () => discoverCatalogEntries(source, file),
 			catch: (e) => new UpgradeError({ message: Fmt.describe(e) }),
 		});
-		if (catalog === undefined) return { source, entries, skipped };
+		if (catalog === undefined) return { source, entries, skipped, families };
 		if (!catalogs.includes(catalog)) {
 			return yield* Effect.fail(
 				new UpgradeError({ message: unknownCatalogMessage(catalog, catalogs), kind: "catalog" }),
@@ -203,6 +209,7 @@ export function readCatalogSource(
 			// By catalog identity, not a `${catalog}.` prefix: a catalog named
 			// `a.b` would otherwise leak its skips into a `--catalog a` run.
 			skipped: skippedRefs.filter((r) => r.catalog === catalog).map((r) => `${r.catalog}.${r.pkg}`),
+			families,
 		};
 	});
 }
@@ -215,6 +222,44 @@ export function readCatalogSource(
 export function unknownCatalogMessage(catalog: string, declared: readonly string[]): string {
 	const list = declared.length === 0 ? "it declares no catalogs" : `declared: ${declared.join(", ")}`;
 	return `No catalog named "${catalog}" in the config (${list})`;
+}
+
+/**
+ * The message for a `--family` that names no family the config declares.
+ *
+ * @internal
+ */
+export function unknownFamilyMessage(unknown: readonly string[], declared: readonly string[]): string {
+	const names = unknown.map((n) => `"${n}"`).join(", ");
+	const list = declared.length === 0 ? "it declares no families" : `declared: ${declared.join(", ")}`;
+	return `No family named ${names} in the config (${list})`;
+}
+
+/** Which entries a run owns: npm entries for `upgrade`, workspace entries for `sync`. @internal */
+export type UpgradeOwnership = "npm" | "workspace";
+
+/**
+ * Split discovered entries into what a non-interactive run moves and the
+ * locked family members it only reports. A run owns one source: `upgrade`
+ * owns npm entries and `sync` owns workspace ones, so an entry of the other
+ * source is neither moved nor reported. A family member moves only when
+ * `families` names its family.
+ *
+ * @internal
+ */
+export function partitionEntries(
+	entries: readonly CatalogEntry[],
+	owns: UpgradeOwnership,
+	families: readonly string[] = [],
+): { moving: CatalogEntry[]; locked: CatalogEntry[] } {
+	const moving: CatalogEntry[] = [];
+	const locked: CatalogEntry[] = [];
+	for (const e of entries) {
+		if ((e.source ?? "npm") !== owns) continue;
+		if (e.family !== undefined && !families.includes(e.family)) locked.push(e);
+		else moving.push(e);
+	}
+	return { moving, locked };
 }
 
 /** Combine the config-declared and pnpm-resolved release-age gates (strictest of both). @internal */
@@ -397,6 +442,11 @@ export function resolveProgress(
  * past unread in a CI log is a bad range in a published artifact. The
  * interactive path is deliberately more forgiving (see `upgradeCommand`).
  *
+ * The run moves only the entries it owns (`owns`, npm by default; `sync`
+ * passes `"workspace"`), and never a locked family member unless `families`
+ * names its family. A locked member with a newer version is returned in
+ * `locked`, which is informational: it never fails `--check`.
+ *
  * @internal
  */
 export function runUpgrade(opts: {
@@ -410,12 +460,22 @@ export function runUpgrade(opts: {
 	workspaceResolver?: WorkspaceResolver;
 	/** Scope the run to one declared catalog (`--catalog`); see `readCatalogSource`. */
 	catalog?: string;
+	/** The source of the entries the run moves; `"npm"` by default. `sync` passes `"workspace"`. */
+	owns?: UpgradeOwnership;
+	/** Locked families to unlock (`--family`); their members move, each to its own latest in its major. */
+	families?: readonly string[];
 }): Effect.Effect<UpgradeRunResult, UpgradeError, FileSystem.FileSystem | Path.Path> {
 	return Effect.gen(function* () {
-		const { source, entries, skipped } = yield* readCatalogSource(opts.file, opts.catalog);
+		const read = yield* readCatalogSource(opts.file, opts.catalog);
+		const { source, skipped } = read;
+		const { moving: entries, locked: lockedEntries } = partitionEntries(
+			read.entries,
+			opts.owns ?? "npm",
+			opts.families,
+		);
 		const gate = yield* computeGate(source, opts.file, opts.resolver);
 		const versionsByPkg = yield* resolveGatedVersions(
-			entries,
+			[...entries, ...lockedEntries],
 			opts.resolver,
 			gate,
 			yield* Clock.currentTimeMillis,
@@ -448,18 +508,29 @@ export function runUpgrade(opts: {
 		const warnings: string[] = [];
 		const changedSpans = new Set<number>();
 		const changedPkgs = new Map<string, CheckDriftRow>();
+		const rowOf = (entry: CatalogEntry, to?: string): CheckDriftRow => ({
+			name: `${entry.catalog}.${entry.pkg}`,
+			catalog: entry.catalog,
+			pkg: entry.pkg,
+			from: entry.currentRange,
+			...(to !== undefined ? { to } : {}),
+			source: entry.source ?? "npm",
+			...(entry.family !== undefined ? { family: entry.family } : {}),
+		});
 		const markChanged = (entry: CatalogEntry, to?: string): void => {
 			changedSpans.add(entry.rangeSpan[0]);
-			const name = `${entry.catalog}.${entry.pkg}`;
-			changedPkgs.set(name, {
-				name,
-				catalog: entry.catalog,
-				pkg: entry.pkg,
-				from: entry.currentRange,
-				...(to !== undefined ? { to } : {}),
-				source: entry.source ?? "npm",
-			});
+			const row = rowOf(entry, to);
+			changedPkgs.set(row.name, row);
 		};
+
+		// A locked member is only reported: what an unlock would move it to.
+		const locked: CheckDriftRow[] = [];
+		for (const entry of lockedEntries) {
+			const versions = versionsByPkg.gated.get(versionKeyOf(entry)) ?? [];
+			const candidates = yield* planEntry(entry, versions).pipe(Effect.orElseSucceed(() => []));
+			const pick = defaultPick(entry, candidates);
+			if (pick) locked.push(rowOf(entry, pick.range));
+		}
 
 		for (const entry of entries) {
 			if (entry.strategy === "interop") continue;
@@ -567,6 +638,7 @@ export function runUpgrade(opts: {
 			conflicts,
 			rejected,
 			changed: [...changedPkgs.values()],
+			locked,
 		};
 	});
 }
@@ -686,26 +758,21 @@ export function runUpgradePreview(opts: {
 	file: string;
 	resolver: Resolver;
 	full: boolean;
-	/** Workspace-backed resolver for entries with `source: "workspace"`. */
-	workspaceResolver?: Resolver;
 	/** Scope the projection to one declared catalog (`--catalog`); see `readCatalogSource`. */
 	catalog?: string;
+	/** Locked families the projection unlocks, as `runUpgrade`'s `families`. */
+	families?: readonly string[];
 }): Effect.Effect<
 	{ readonly doc: Document; readonly unresolved: readonly string[]; readonly causes: ReadonlyMap<string, string> },
 	UpgradeError,
 	FileSystem.FileSystem | Path.Path
 > {
 	return Effect.gen(function* () {
-		const { source, entries } = yield* readCatalogSource(opts.file, opts.catalog);
-		const gate = yield* computeGate(source, opts.file, opts.resolver);
-		const versions = yield* resolveGatedVersions(
-			entries,
-			opts.resolver,
-			gate,
-			yield* Clock.currentTimeMillis,
-			undefined,
-			opts.workspaceResolver,
-		);
+		const read = yield* readCatalogSource(opts.file, opts.catalog);
+		// The projection of `--yes`, so it shows exactly what `--yes` would move.
+		const entries = partitionEntries(read.entries, "npm", opts.families).moving;
+		const gate = yield* computeGate(read.source, opts.file, opts.resolver);
+		const versions = yield* resolveGatedVersions(entries, opts.resolver, gate, yield* Clock.currentTimeMillis);
 		const items = yield* buildWalkItems(entries, versions.gated).pipe(
 			Effect.mapError((e) => new UpgradeError({ message: e.message })),
 		);
@@ -727,9 +794,13 @@ export function runUpgradePreview(opts: {
  *
  * @internal
  */
-export function checkOutcome(changed: readonly CheckDriftRow[]): { exitCode: 0 | 1; doc: Document } {
+export function checkOutcome(
+	changed: readonly CheckDriftRow[],
+	locked: readonly CheckDriftRow[] = [],
+): { exitCode: 0 | 1; doc: Document } {
+	const info = lockedDoc(locked);
 	if (changed.length === 0) {
-		return { exitCode: 0, doc: [Doc.line("Catalogs are in sync.")] };
+		return { exitCode: 0, doc: [Doc.line("Catalogs are in sync."), ...info] };
 	}
 	// Each row is annotated with its version source, so a mixed catalog's output
 	// says which rows track the workspace and which track the registry.
@@ -742,8 +813,33 @@ export function checkOutcome(changed: readonly CheckDriftRow[]): { exitCode: 0 |
 				{ wrap: false },
 			),
 			Doc.line(["Run ", Doc.code("rolldown-pnpm-config upgrade --yes"), " to apply."]),
+			...info,
 		],
 	};
+}
+
+/**
+ * The informational block for locked family members with a newer version:
+ * never drift, so it never moves the exit code. Names the `--family` flag
+ * that would move each family.
+ *
+ * @internal
+ */
+export function lockedDoc(locked: readonly CheckDriftRow[]): Document {
+	if (locked.length === 0) return [];
+	const families = [...new Set(locked.flatMap((r) => (r.family === undefined ? [] : [r.family])))];
+	return [
+		Doc.line(`Locked family members with a newer version (not drift): ${locked.length}`),
+		Doc.lines(
+			locked.map((r) => `  ${r.name}  ${r.from} -> ${r.to ?? r.from}  (family ${r.family})`),
+			{ wrap: false },
+		),
+		Doc.line([
+			"Run ",
+			Doc.code(`rolldown-pnpm-config upgrade --yes ${families.map((f) => `--family ${f}`).join(" ")}`),
+			" to move them.",
+		]),
+	];
 }
 
 /** Project a drift row to its stable `--json` object: catalog/pkg/from/to?/source, camelCase, `to` omitted (never null) when unknown. */
@@ -754,7 +850,13 @@ function driftRowJson(row: CheckDriftRow): Record<string, unknown> {
 		from: row.from,
 		...(row.to !== undefined ? { to: row.to } : {}),
 		source: row.source,
+		...(row.family !== undefined ? { family: row.family } : {}),
 	};
+}
+
+/** The `locked` key of a JSON document: present only when a locked member has a newer version. */
+function lockedJson(locked: readonly CheckDriftRow[]): Record<string, unknown> {
+	return locked.length === 0 ? {} : { locked: locked.map(driftRowJson) };
 }
 
 /**
@@ -783,7 +885,12 @@ export function checkJsonOutcome(result: Result.Result<UpgradeRunResult, Upgrade
 	const changed = result.success.changed;
 	return {
 		exitCode: changed.length === 0 ? 0 : 1,
-		data: { command: "check", inSync: changed.length === 0, drift: changed.map(driftRowJson) },
+		data: {
+			command: "check",
+			inSync: changed.length === 0,
+			drift: changed.map(driftRowJson),
+			...lockedJson(result.success.locked),
+		},
 	};
 }
 
@@ -819,6 +926,7 @@ export function upgradeJsonOutcome(
 			changed: r.changed.map(driftRowJson),
 			skipped: r.skipped,
 			conflicts: r.conflicts.map((c) => ({ pkg: c.pkg, ceiling: c.ceiling, blockedBy: c.blockedBy })),
+			...lockedJson(r.locked),
 		},
 	};
 }
@@ -887,42 +995,6 @@ export function skippedChangesetsMessage(skipped: ReadonlyArray<SkippedChangeset
 	return [head, ...skipped.map((s) => `  ${s.file}: ${s.message}`)].join("\n");
 }
 
-/**
- * Collects the workspace resolvers one upgrade run builds, so the run reports
- * every pending changeset they skipped exactly once, whichever path it took.
- * `report` is the run's finalizer: a warning on stderr, unless `silence` was
- * called because the run already failed with that list (`runUpgrade`).
- */
-function skippedChangesetsTracker() {
-	const resolvers: WorkspaceResolver[] = [];
-	let silenced = false;
-	const collect = (): SkippedChangeset[] => {
-		const byFile = new Map<string, SkippedChangeset>();
-		for (const r of resolvers) for (const s of r.skippedChangesets()) byFile.set(s.file, s);
-		return [...byFile.values()];
-	};
-	return {
-		track: (resolver: WorkspaceResolver): WorkspaceResolver => {
-			resolvers.push(resolver);
-			return resolver;
-		},
-		silence: (): void => {
-			silenced = true;
-		},
-		report: Effect.suspend(() => {
-			const skipped = silenced ? [] : collect();
-			return skipped.length > 0
-				? Doc.print(warningDoc(skippedChangesetsMessage(skipped)), { stream: "stderr" })
-				: Effect.void;
-		}),
-	};
-}
-
-/** Whether a run failed on a malformed pending changeset, which its failure report already lists. */
-function isChangesetFailure(error: unknown): boolean {
-	return (error instanceof UpgradeError || error instanceof CheckFailedError) && error.kind === "changeset";
-}
-
 /** Print the unresolved-packages warning to stderr, when there is one. */
 function warnUnresolved(unresolved: readonly string[], causes: ReadonlyMap<string, string>) {
 	return unresolved.length > 0
@@ -942,23 +1014,26 @@ function resolveForWalk(
 	entries: readonly CatalogEntry[],
 	resolver: Resolver,
 	gate: ReleaseAgeGate,
-	workspaceResolver: Resolver,
 	report: (event: ProgressEvent) => Effect.Effect<void>,
 ) {
 	return Effect.gen(function* () {
+		// Workspace rows are read-only (sync moves them), so only the entries
+		// upgrade owns are resolved; locked family members are, so their group
+		// can be opened and picked.
+		const { moving, locked } = partitionEntries(entries, "npm");
+		const owned = [...moving, ...locked];
 		const versions = yield* resolveGatedVersions(
-			entries,
+			owned,
 			resolver,
 			gate,
 			yield* Clock.currentTimeMillis,
 			resolveProgress(report),
-			workspaceResolver,
 		);
 		const items = yield* buildWalkItems(entries, versions.gated).pipe(
 			Effect.mapError((e) => new UpgradeError({ message: e.message })),
 		);
 		const interopByCatalog = new Map<string, CatalogEntry[]>();
-		for (const e of entries) {
+		for (const e of owned) {
 			if (e.strategy !== "interop") continue;
 			const list = interopByCatalog.get(e.catalog) ?? [];
 			list.push(e);
@@ -982,6 +1057,31 @@ function resolveForWalk(
 		}
 		return { versions, items, interopByCatalog, interopModels };
 	});
+}
+
+/**
+ * Fail with a usage error (exit 64) when `--family` names a family the config
+ * does not declare, listing the declared names. A config that cannot be found
+ * or read is left to the run itself, whose report (a JSON document under
+ * `--format json`) covers it.
+ */
+function validateFamilies(
+	fileOpt: Option.Option<string>,
+	names: readonly string[],
+): Effect.Effect<void, UpgradeUsageError, WorkingDirectory | FileSystem.FileSystem | Path.Path> {
+	if (names.length === 0) return Effect.void;
+	return resolveTargetFile(fileOpt).pipe(
+		Effect.flatMap((file) => readCatalogSource(file)),
+		Effect.option,
+		Effect.flatMap((read) => {
+			if (Option.isNone(read)) return Effect.void;
+			const declared = read.value.families;
+			const unknown = names.filter((n) => !declared.includes(n));
+			return unknown.length === 0
+				? Effect.void
+				: Effect.fail(new UpgradeUsageError({ message: unknownFamilyMessage(unknown, declared) }));
+		}),
+	);
 }
 
 // No `mustExist`: the parser would reject a missing path as a usage error before
@@ -1016,6 +1116,12 @@ const checkFlag = Flag.Boolean("check").pipe(
 	Flag.withDescription("Exit 1 when --yes would change anything (a drift gate; never writes)"),
 	Flag.withDefault(false),
 );
+const familyOption = Flag.String("family").pipe(
+	Flag.withDescription(
+		"Also move the members of this locked family, each to its newest version in its major (repeatable)",
+	),
+	Flag.atLeast(0),
+);
 /** The formats `upgrade --format` offers: the audience's own rendering, or one JSON document. @internal */
 export type UpgradeFormat = "auto" | "json";
 
@@ -1046,17 +1152,17 @@ export const upgradeCommand = Command.make(
 		full: fullFlag,
 		check: checkFlag,
 		format: formatFlag,
+		family: familyOption,
 	},
-	({ file: fileOpt, yes, dryRun, catalog, preview, full, check, format }) => {
-		// A malformed pending changeset is reported once, on stderr, at the end of
-		// whichever path runs, unless the run already failed with it: every
-		// non-interactive path (`--check`, `--yes`, `--format json`) goes through
-		// `runUpgrade`, which fails on it.
-		const skippedChangesets = skippedChangesetsTracker();
+	({ file: fileOpt, yes, dryRun, catalog, preview, full, check, format, family }) => {
 		// `--catalog` scopes every mode alike: each path reads through
 		// `readCatalogSource`, which also fails on a name the config does not declare.
 		const catalogName = Option.getOrUndefined(catalog);
-		const scope = catalogName === undefined ? {} : { catalog: catalogName };
+		const families = [...family];
+		const scope = {
+			...(catalogName === undefined ? {} : { catalog: catalogName }),
+			...(families.length === 0 ? {} : { families }),
+		};
 		return Effect.gen(function* () {
 			// JSON mode is for non-interactive consumers only — reject before touching
 			// the filesystem so the usage error is fast and unambiguous.
@@ -1064,12 +1170,10 @@ export const upgradeCommand = Command.make(
 			if (jsonRejection !== null) {
 				return yield* Effect.fail(jsonRejection);
 			}
+			yield* validateFamilies(fileOpt, families);
 			const resolver = yield* RegistryResolver;
-			// Entries with `source: "workspace"` resolve from the workspace containing
-			// the config file. Construction is lazy — a config with no workspace-sourced
-			// entries never touches the filesystem through this resolver.
-			const workspaceOf = (file: string) =>
-				skippedChangesets.track(makeWorkspaceResolver(findWorkspaceRoot(dirname(file))));
+			// upgrade owns npm entries only: a workspace entry is sync's, so no
+			// workspace resolver is built and no pending changeset is read here.
 			// The non-interactive core, target discovery included, so that under --format json
 			// even "no config file found" lands in the result and still yields a document.
 			const nonInteractive = (forceDryRun: boolean) =>
@@ -1078,7 +1182,6 @@ export const upgradeCommand = Command.make(
 						runUpgrade({
 							file,
 							resolver,
-							workspaceResolver: workspaceOf(file),
 							dryRun: forceDryRun || dryRun,
 							...scope,
 						}),
@@ -1121,13 +1224,11 @@ export const upgradeCommand = Command.make(
 				return;
 			}
 			const file = yield* resolveTargetFile(fileOpt);
-			const workspaceResolver = workspaceOf(file);
 			if (preview) {
 				const { doc, unresolved, causes } = yield* runUpgradePreview({
 					file,
 					resolver,
 					full,
-					workspaceResolver,
 					...scope,
 				});
 				yield* Doc.print(doc);
@@ -1137,13 +1238,14 @@ export const upgradeCommand = Command.make(
 			}
 			if (yes) {
 				const result = yield* withProgress((report) =>
-					runUpgrade({ file, resolver, dryRun, workspaceResolver, onProgress: resolveProgress(report), ...scope }),
+					runUpgrade({ file, resolver, dryRun, onProgress: resolveProgress(report), ...scope }),
 				);
 				yield* dryRun
 					? CliMessage.info(
 							`Dry run — no changes written. ${Fmt.plural(result.updated, "package")} would be updated; skipped ${result.skipped.length}.`,
 						)
 					: CliMessage.success(`Updated ${Fmt.plural(result.updated, "package")}; skipped ${result.skipped.length}.`);
+				if (result.locked.length > 0) yield* Doc.print(lockedDoc(result.locked));
 				if (result.conflicts.length > 0) {
 					const lines = result.conflicts.map((c) => `  ${c.pkg} (kept ${c.ceiling}) blocked by ${c.blockedBy}`);
 					yield* Doc.print(warningDoc(["Interop conflicts (left at your pick):", ...lines].join("\n")), {
@@ -1160,15 +1262,10 @@ export const upgradeCommand = Command.make(
 			// auto-picked defaults the user never got to choose, and would silently skip
 			// the interop reconcile — so the "preview" would not match what an apply does.
 			if (!(yield* CliInteractive)) {
-				const versions = yield* resolveGatedVersions(
-					entries,
-					resolver,
-					gate,
-					yield* Clock.currentTimeMillis,
-					undefined,
-					workspaceResolver,
-				);
-				const items = yield* buildWalkItems(entries, versions.gated).pipe(
+				// The non-interactive projection of `--yes`: what it would move, nothing else.
+				const owned = partitionEntries(entries, "npm", families).moving;
+				const versions = yield* resolveGatedVersions(owned, resolver, gate, yield* Clock.currentTimeMillis);
+				const items = yield* buildWalkItems(owned, versions.gated).pipe(
 					Effect.mapError((e) => new UpgradeError({ message: e.message })),
 				);
 				const note = dryRun
@@ -1182,7 +1279,7 @@ export const upgradeCommand = Command.make(
 				return yield* warnUnresolved(versions.unresolved, versions.causes);
 			}
 			const { versions, items, interopByCatalog, interopModels } = yield* withProgress((report) =>
-				resolveForWalk(entries, resolver, gate, workspaceResolver, report),
+				resolveForWalk(entries, resolver, gate, report),
 			);
 			// Show every discovered row — up-to-date rows included, as non-selectable
 			// context — so a fully up-to-date catalog is never hidden from the table.
@@ -1199,7 +1296,7 @@ export const upgradeCommand = Command.make(
 			// interrupt — its `Cancelled` passes through, and `CliRuntime.main`
 			// reports it as one line with exit 130. Either way nothing is written.
 			const picked = yield* CliUi.run(
-				walkScreen({ items, dryRun, unresolved: versions.unresolved, interopModels }),
+				walkScreen({ items, dryRun, unresolved: versions.unresolved, interopModels, open: families }),
 			).pipe(
 				Effect.map(Option.some),
 				Effect.catchTag("Cancelled", (cancel) =>
@@ -1207,7 +1304,8 @@ export const upgradeCommand = Command.make(
 				),
 			);
 			if (Option.isNone(picked)) return yield* CliMessage.info("cancelled; nothing written");
-			const decisions = picked.value;
+			// A read-only row (a workspace entry) is context, never a change.
+			const decisions = picked.value.filter((d) => d.item.readOnly !== true);
 
 			// Interop write path: honor the user's final picks + the live-derived peer
 			// floors directly — no auto-downgrade, no re-prompt. The live table already
@@ -1266,9 +1364,6 @@ export const upgradeCommand = Command.make(
 			// Repeat the unresolved warning after the run: the in-table banner is gone
 			// once the screen unmounts, and this is the last thing the author reads.
 			yield* warnUnresolved(versions.unresolved, versions.causes);
-		}).pipe(
-			Effect.tapError((error) => (isChangesetFailure(error) ? Effect.sync(skippedChangesets.silence) : Effect.void)),
-			Effect.ensuring(skippedChangesets.report),
-		);
+		});
 	},
 ).pipe(Command.withDescription("Upgrade catalog versions in a config file"));

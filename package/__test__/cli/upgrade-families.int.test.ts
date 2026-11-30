@@ -1,0 +1,176 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "@effect/vitest";
+import { CliUiTest } from "@effected/cli-kit/ui/testing";
+import { Effect, Exit } from "effect";
+import { UpgradeUsageError, checkOutcome, runUpgrade } from "../../src/cli/commands/upgrade.js";
+import { EXIT_CODES } from "../../src/cli/exit-codes.js";
+import { makeWorkspaceResolver } from "../../src/cli/workspace-resolve.js";
+import { plainText } from "./utils/doc.js";
+import { provideNodeFs } from "./utils/fs.js";
+import { failureOf, runUpgradeCommand } from "./utils/run-upgrade.js";
+import { makeStubResolver, stubResolverLayer } from "./utils/stub-resolver.js";
+import { writeTmpConfig } from "./utils/tmp-config.js";
+
+const FIXTURE = fileURLToPath(new URL("./fixtures/workspace-next/", import.meta.url));
+
+// One catalog holding a locked family (two exact members at different
+// versions), a plain npm entry and a workspace entry sync owns.
+const config = (ts: string) => `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: "4.1.7",
+    "@effect/platform-node": "4.1.5",
+    typescript: "${ts}",
+    "@fix/bumped": { dependency: "^0.2.0", source: "workspace" },
+   },
+   families: [{ name: "effect", members: ["effect", "@effect/*"] }],
+  },
+ },
+});
+`;
+
+const versions = {
+	// A newer prerelease and a newer major sit beside the member's own latest:
+	// a stable member moves to 4.1.9, never to the beta or across to 5.
+	effect: ["4.1.7", "4.1.9", "4.2.0-beta.1", "5.0.0"],
+	"@effect/platform-node": ["4.1.5", "4.1.8"],
+	typescript: ["5.9.0", "5.9.3"],
+	// Were the workspace entry read from the registry, this would move it.
+	"@fix/bumped": ["0.2.0", "0.2.5"],
+};
+const resolver = makeStubResolver({ versions });
+const workspaceResolver = makeWorkspaceResolver(FIXTURE);
+
+describe("runUpgrade owns npm entries by default", () => {
+	it.effect("--yes skips workspace entries", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.0"));
+			yield* runUpgrade({ file, resolver, workspaceResolver });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('typescript: "^5.9.3"');
+			expect(written).toContain('"@fix/bumped": { dependency: "^0.2.0", source: "workspace" }');
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("--check does not report them", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const out = yield* runUpgrade({ file, resolver, workspaceResolver, dryRun: true });
+			expect(out.changed).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("runUpgrade with owns: workspace moves only workspace entries", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.0"));
+			const out = yield* runUpgrade({ file, resolver, workspaceResolver, owns: "workspace" });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('"@fix/bumped": { dependency: "^0.3.0", source: "workspace" }');
+			expect(written).toContain('typescript: "^5.9.0"');
+			expect(written).toContain('effect: "4.1.7"');
+			expect(out.changed.map((r) => r.pkg)).toEqual(["@fix/bumped"]);
+			expect(out.locked).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+});
+
+describe("locked families", () => {
+	it.effect("--yes skips family members", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.0"));
+			const out = yield* runUpgrade({ file, resolver, workspaceResolver });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('effect: "4.1.7"');
+			expect(written).toContain('"@effect/platform-node": "4.1.5"');
+			expect(out.changed.map((r) => r.pkg)).toEqual(["typescript"]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("--check reports a newer member as informational and exits 0", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const out = yield* runUpgrade({ file, resolver, workspaceResolver, dryRun: true });
+			expect(out.changed).toEqual([]);
+			expect(out.locked.map((r) => [r.pkg, r.to, r.family])).toEqual([
+				["effect", "4.1.9", "effect"],
+				["@effect/platform-node", "4.1.8", "effect"],
+			]);
+			const outcome = checkOutcome(out.changed, out.locked);
+			expect(outcome.exitCode).toBe(0);
+			const text = plainText(outcome.doc);
+			expect(text).toContain("Catalogs are in sync.");
+			expect(text).toContain("fx.effect");
+			expect(text).toContain("--family effect");
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("--family effect moves each member to its own latest", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const out = yield* runUpgrade({ file, resolver, workspaceResolver, families: ["effect"] });
+			const written = readFileSync(file, "utf8");
+			// Each member by the existing tier rules: never a prerelease for a
+			// stable member, never a major unattended.
+			expect(written).toContain('effect: "4.1.9"');
+			expect(written).toContain('"@effect/platform-node": "4.1.8"');
+			expect(written).not.toContain("4.2.0-beta.1");
+			expect(written).not.toContain('"5.0.0"');
+			expect(out.changed.map((r) => [r.pkg, r.to])).toEqual([
+				["effect", "4.1.9"],
+				["@effect/platform-node", "4.1.8"],
+			]);
+			expect(out.locked).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+});
+
+const session = CliUiTest.session({ color: "none", interactive: false });
+const layer = stubResolverLayer({ versions });
+
+describe("upgrade --family", () => {
+	it.effect("--family with an unknown name exits 64", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.0"));
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--yes", "--family", "efect", file]);
+			expect(Exit.isFailure(exit)).toBe(true);
+			const failure = failureOf(exit);
+			expect(failure).toBeInstanceOf(UpgradeUsageError);
+			expect(EXIT_CODES[(failure as UpgradeUsageError)._tag]).toBe(64);
+			expect((failure as UpgradeUsageError).message).toContain('"efect"');
+			expect((failure as UpgradeUsageError).message).toContain("declared: effect");
+			// A usage error writes nothing.
+			expect(readFileSync(file, "utf8")).toContain('typescript: "^5.9.0"');
+		}),
+	);
+
+	it.effect("--yes --family effect writes the members", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--yes", "--family", "effect", file]);
+			expect(Exit.isSuccess(exit)).toBe(true);
+			expect(readFileSync(file, "utf8")).toContain('effect: "4.1.9"');
+		}),
+	);
+
+	it.effect("--check --format json lists locked members apart from drift and stays in sync", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--check", "--format", "json", file]);
+			expect(Exit.isSuccess(exit)).toBe(true);
+			const doc = JSON.parse((yield* s.stdout).trim());
+			expect(doc.inSync).toBe(true);
+			expect(doc.drift).toEqual([]);
+			expect(doc.locked.map((r: { pkg: string; family: string }) => [r.pkg, r.family])).toEqual([
+				["effect", "effect"],
+				["@effect/platform-node", "effect"],
+			]);
+		}),
+	);
+});

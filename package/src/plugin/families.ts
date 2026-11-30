@@ -23,35 +23,61 @@ export interface FamilyResolution {
 }
 
 /**
- * The entries one `members` or `exclude` list selects. An exact name must be
- * an entry and a glob must match one, so a typo fails instead of silently
- * shrinking the family.
+ * The entries one `members` or `exclude` list selects. Each problem (an
+ * invalid glob, an exact name that is no entry, a glob that matches none) is
+ * handed to `problem`: the build throws on it, so a typo fails instead of
+ * silently shrinking the family, while the CLI's static reading skips it.
  */
 function select(
 	patterns: readonly string[],
 	entries: readonly string[],
 	catalog: string,
-	at: string,
+	problem: (message: string) => void,
 	list: "member" | "exclude",
 ): Set<string> {
 	const selected = new Set<string>();
 	for (const pattern of patterns) {
 		const compiled = GlobPattern.compileResult(pattern);
-		if (Result.isFailure(compiled))
-			throw new Error(`${at}: ${list} "${pattern}" is not a valid glob: ${compiled.failure.message}`);
+		if (Result.isFailure(compiled)) {
+			problem(`${list} "${pattern}" is not a valid glob: ${compiled.failure.message}`);
+			continue;
+		}
 		const glob = compiled.success;
 		if (!glob.hasMagic) {
-			if (!entries.includes(pattern))
-				throw new Error(`${at}: ${list} "${pattern}" is not an entry of catalog "${catalog}"`);
-			selected.add(pattern);
+			if (entries.includes(pattern)) selected.add(pattern);
+			else problem(`${list} "${pattern}" is not an entry of catalog "${catalog}"`);
 			continue;
 		}
 		const matched = entries.filter((name) => glob.matches(name));
-		if (matched.length === 0)
-			throw new Error(`${at}: ${list} glob "${pattern}" matches no entry of catalog "${catalog}"`);
+		if (matched.length === 0) problem(`${list} glob "${pattern}" matches no entry of catalog "${catalog}"`);
 		for (const name of matched) selected.add(name);
 	}
 	return selected;
+}
+
+/**
+ * The package names of one catalog that each family claims, keyed by package:
+ * `members` expanded over `entries`, less `exclude`. Tolerant by design: an
+ * invalid glob or a name that is no entry selects nothing, because the CLI
+ * reads `families` statically and the build, not the CLI, reports the
+ * mistake. A package claimed twice keeps the first family; the build refuses
+ * that config anyway.
+ *
+ * @internal
+ */
+export function familyMembership(
+	families: ReadonlyArray<Pick<CatalogFamily, "name" | "members" | "exclude">>,
+	entries: readonly string[],
+): Map<string, string> {
+	const out = new Map<string, string>();
+	const ignore = () => {};
+	for (const family of families) {
+		const excluded = select(family.exclude ?? [], entries, "", ignore, "exclude");
+		for (const name of select(family.members, entries, "", ignore, "member")) {
+			if (!excluded.has(name) && !out.has(name)) out.set(name, family.name);
+		}
+	}
+	return out;
 }
 
 /** The plain version an exact dependency names, or `null` for any range, tag or operator. */
@@ -108,8 +134,13 @@ export function resolveFamilies(catalogs: Readonly<Record<string, CatalogDeclara
 				if (key !== "members" && family[key] === undefined) continue;
 				if (!Array.isArray(family[key])) throw new Error(`${at}: ${key} is not a list`);
 			}
-			const excluded = select(family.exclude ?? [], entries, catalog, at, "exclude");
-			const chosen = [...select(family.members, entries, catalog, at, "member")].filter((name) => !excluded.has(name));
+			const fail = (message: string): never => {
+				throw new Error(`${at}: ${message}`);
+			};
+			const excluded = select(family.exclude ?? [], entries, catalog, fail, "exclude");
+			const chosen = [...select(family.members, entries, catalog, fail, "member")].filter(
+				(name) => !excluded.has(name),
+			);
 			if (chosen.length === 0) throw new Error(`${at}: the family has no members once exclude applies`);
 			const locked: Array<readonly [string, string]> = [];
 			for (const name of chosen) {

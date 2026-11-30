@@ -12,6 +12,11 @@ export interface WalkItem {
 	readonly driftPeer: string | null;
 	/** An incompatibility between the entry's strategy and its pinned line, else null. */
 	readonly peerWarning: PeerWarning | null;
+	/**
+	 * True for a row upgrade never moves: a `source: "workspace"` entry, which
+	 * `sync` owns. It shows its current version only, and navigation skips it.
+	 */
+	readonly readOnly?: boolean;
 }
 
 /** The user's resolved choice for one item. */

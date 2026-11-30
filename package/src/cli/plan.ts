@@ -92,7 +92,11 @@ export function planEntry(
  * which for a 0.x caret routinely falls OUTSIDE the current range (`^0.2.0`
  * does not contain 0.3.0); the never-cross-a-range rule protects against
  * surprise REGISTRY majors, and the workspace version is this repo's own
- * declared next release. Undefined when nothing but keep is on offer.
+ * declared next release. A family member is exact, so it has no in-range
+ * candidate: once unlocked (`upgrade --family`) it takes its newest candidate
+ * within its own major, so the tier rules still hold — a stable member never
+ * sees a prerelease, and nothing unattended crosses a major. Undefined when
+ * nothing but keep is on offer.
  *
  * Shared by `--yes`/`--check` (runUpgrade) and the `--preview` / non-TTY
  * projection (projectDecisions) so the three can never disagree.
@@ -100,7 +104,7 @@ export function planEntry(
  * @internal
  */
 export function defaultPick(entry: CatalogEntry, candidates: readonly Candidate[]): Candidate | undefined {
-	return entry.source === "workspace"
-		? candidates.find((c) => c.kind !== "keep")
-		: candidates.find((c) => c.kind === "in-range");
+	if (entry.source === "workspace") return candidates.find((c) => c.kind !== "keep");
+	if (entry.family !== undefined) return candidates.findLast((c) => c.kind !== "keep" && !c.isMajor);
+	return candidates.find((c) => c.kind === "in-range");
 }

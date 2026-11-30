@@ -7,6 +7,7 @@ import {
 	initTable,
 	tableDecisions,
 	tableLayout,
+	tableRows,
 	tableStep,
 } from "../../src/cli/walk-reducer.js";
 import type { WalkItem } from "../../src/cli/walk-types.js";
@@ -70,7 +71,7 @@ describe("initTable", () => {
 	it("selects keep on every row and starts the cursor at the first row", () => {
 		const items = [item("a", [inRange, keep]), item("b", [inRange, latest, keep])];
 		const state = initTable(items);
-		expect(state).toEqual({ cursor: 0, picks: [0, 0], done: false });
+		expect(state).toEqual({ cursor: 0, picks: [0, 0], open: [], done: false });
 	});
 
 	it("starts the cursor on the first actionable row when earlier rows are up to date", () => {
@@ -168,5 +169,82 @@ describe("cellTone", () => {
 		expect(cellTone(keep, false)).toBeNull();
 		expect(cellTone(inRange, false)).toBeNull();
 		expect(cellTone(latest, false)).toBeNull();
+	});
+});
+
+describe("read-only workspace rows", () => {
+	const workspace = (pkg: string): WalkItem => ({
+		...item(pkg, [keep]),
+		entry: { ...entry(pkg), source: "workspace" },
+		readOnly: true,
+	});
+	const items = [item("a", [inRange, keep]), workspace("w"), item("b", [inRange, keep])];
+
+	it("workspace rows are read-only and navigation skips them", () => {
+		let s = initTable(items);
+		expect(s.cursor).toBe(0);
+		s = tableStep(s, items, "down");
+		expect(s.cursor).toBe(2);
+		s = tableStep(s, items, "up");
+		expect(s.cursor).toBe(0);
+		expect(tableDecisions(s, items)[1].chosen.kind).toBe("keep");
+	});
+
+	it("never starts the cursor on a read-only row", () => {
+		expect(initTable([workspace("w"), item("a", [keep])]).cursor).toBe(1);
+	});
+});
+
+describe("family groups", () => {
+	const member = (pkg: string): WalkItem => ({
+		...item(pkg, [inRange, keep]),
+		entry: { ...entry(pkg), family: "effect" },
+	});
+	// Members interleave with other entries in source order; the group gathers them.
+	const items = [item("x", [inRange, keep]), member("effect"), item("y", [inRange, keep]), member("@effect/sql")];
+
+	it("family rows sit under one group and are selectable once the group is opened", () => {
+		expect(tableRows(items, []).map((r) => (r.kind === "group" ? `group:${r.family}` : r.index))).toEqual([
+			0,
+			"group:effect",
+			2,
+		]);
+		let s = initTable(items);
+		s = tableStep(s, items, "down"); // onto the closed group
+		expect(s.cursor).toBe(1);
+		// While closed, left/right cannot pick a member.
+		s = tableStep(s, items, "left");
+		expect(s.picks).toEqual([0, 0, 0, 0]);
+		s = tableStep(s, items, "toggle"); // open it
+		expect(s.open).toEqual(["effect"]);
+		expect(tableRows(items, s.open).map((r) => (r.kind === "group" ? `group:${r.family}` : r.index))).toEqual([
+			0,
+			"group:effect",
+			1,
+			3,
+			2,
+		]);
+		s = tableStep(s, items, "down"); // onto "effect"
+		s = tableStep(s, items, "right");
+		const decisions = tableDecisions(s, items);
+		expect(decisions.map((d) => d.chosen.kind)).toEqual(["keep", "in-range", "keep", "keep"]);
+	});
+
+	it("right on a closed group opens it and closing resets its members to keep", () => {
+		let s = initTable(items);
+		s = tableStep(s, items, "down");
+		s = tableStep(s, items, "right");
+		expect(s.open).toEqual(["effect"]);
+		s = tableStep(s, items, "down");
+		s = tableStep(s, items, "right");
+		expect(s.picks[1]).toBe(1);
+		s = tableStep(s, items, "up"); // back to the header
+		s = tableStep(s, items, "left"); // close
+		expect(s.open).toEqual([]);
+		expect(s.picks).toEqual([0, 0, 0, 0]);
+	});
+
+	it("opens the groups it is given", () => {
+		expect(initTable(items, ["effect"]).open).toEqual(["effect"]);
 	});
 });

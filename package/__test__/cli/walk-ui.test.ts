@@ -352,4 +352,46 @@ describe("walk screen", () => {
 			expect(new Set(separatorColumns).size).toBe(1);
 		}),
 	);
+	it.effect("draws a workspace row read-only and a family as one group until it is opened", () =>
+		Effect.gen(function* () {
+			const workspace: WalkItem = {
+				entry: { ...entry("@x/own"), currentRange: "^0.2.0", source: "workspace" },
+				candidates: [C("keep", "^0.2.0")],
+				upToDate: true,
+				driftPeer: null,
+				peerWarning: null,
+				readOnly: true,
+			};
+			const member: WalkItem = {
+				...effect,
+				entry: { ...entry("effect"), currentRange: "4.1.7", family: "effect" },
+				candidates: [C("keep", "4.1.7"), C("in-range", "4.1.9")],
+			};
+			const screen = walk([changesets, workspace, member]);
+			const decisions = yield* run(
+				Effect.gen(function* () {
+					const h = yield* CliUiTest.render(screen);
+					const closed = yield* h.plainFrame;
+					expect(closed).toContain("@x/own");
+					expect(closed).toContain("(workspace; sync moves it)");
+					expect(closed).toContain("▸ family: effect");
+					expect(closed).not.toContain("○ 4.1.9");
+					// The key help may be cut at 80 columns; the header names the key itself.
+					expect(closed).toContain("space opens");
+					// down skips the read-only row onto the group; space opens it.
+					yield* h.press("down", "space");
+					const opened = yield* h.plainFrame;
+					expect(opened).toContain("▾ family: effect");
+					expect(opened).toContain("○ 4.1.9");
+					yield* h.press("down", "right", "enter");
+					return yield* h.result;
+				}),
+			);
+			expect(decisions.map((d) => [d.item.entry.pkg, d.chosen.kind])).toEqual([
+				["@changesets/cli", "keep"],
+				["@x/own", "keep"],
+				["effect", "in-range"],
+			]);
+		}),
+	);
 });
