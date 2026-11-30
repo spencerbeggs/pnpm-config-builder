@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:23:27Z
+  at: 2026-11-30T20:43:21Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: cd25200230e1052f
+    body: fda85f04637b517b
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -45,18 +45,25 @@ derived, specifically so each field can carry rich per-field JSDoc for
 authoring DX.[^define-plugin] `overrides` and `catalog` each accept two forms. The flat form is a map of
 package to value. The nested form is an object with `rules` (overrides) or
 `entries` (catalog) beside the sub-keys `unused`, and for a catalog `mode` and
-`defaultSaveTarget`; an object with neither `rules` nor `entries` is read as a
-flat map, so `unused` there is a package name. Build-time desugaring turns the
+`defaultSaveTarget`. A value is the nested form exactly when its `rules` or
+`entries` key holds a mapping (the kit's `PnpmPackageMap` rule); otherwise it
+is a flat map, so `unused`, or a `rules`/`entries` key holding a version, is a
+package name. Build-time desugaring turns the
 nested form into pnpm's hook-time shape (see
 [managed fields](managed-pnpm-fields.md)). A sub-key together with its
 twin setting, `catalog` together with `catalogs.default`, a
-`value`/`enforcement`/`excludeByRepo` wrapper on `catalog`, a foreign key
-beside `rules`/`entries`, a non-object `rules`/`entries`, or an `unused` outside its two values fails the
-build. See
+`value`/`enforcement`/`excludeByRepo` wrapper on `catalog`, or a section
+option pnpm refuses (a key beside a mapping `rules`/`entries` that is not an
+option, or an option outside its values) fails the build. `catalog` is typed
+as the bare setting, so the type refuses the wrapper too. See
 [kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md).
-`catalog` is a full catalog, as `catalogs.default` is: `:exact`/`:peers`,
-`overridesFromCatalogs` pinning and `upgrade` discovery all apply. `local.catalog`
-replaces the managed default catalog by name.
+`catalog` is the default catalog: `overridesFromCatalogs` pinning, divergence
+warnings and `upgrade` discovery apply; `:exact`/`:peers` need
+`catalogs.default`. `local.catalog` acts on the default catalog: a bare value
+replaces it, and a directive's `union`/`merge`, `difference` and `rewrite`
+behave as on a map field (see [local-directive](local-directive.md)). A
+`pnpm-workspace.yaml` whose nested sub-key sits beside its twin is read with
+the sub-key winning, as pnpm does; config and `local` refuse it.
 
 `FieldInput<T>` (`define-plugin.ts:10`) is
 either a bare `T` or `{ value, enforcement }`, letting an author override

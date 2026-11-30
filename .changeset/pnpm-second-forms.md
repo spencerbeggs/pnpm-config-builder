@@ -17,26 +17,26 @@ The build now fails with a `ConfigError` naming both keys on:
 * a sub-key together with its twin setting, such as `overrides.unused` with `warnUnusedOverrides`
 * `catalog` together with `catalogs.default`
 * a `value`, `enforcement` or `excludeByRepo` wrapper on `catalog`
-* a foreign key beside `rules` or `entries`, a non-object `rules` or `entries`, or an `unused` outside its two values
+* a key beside a mapping `rules` or `entries` that is not one of its options, or an option outside its values, such as an `unused` other than its two
 
 Migration: declare the default catalog in one place, and set each pnpm setting through either its nested sub-key or its own key, never both.
 
 ### Three settings are newly managed
 
-`warnUnusedOverrides`, `catalogPrune` and `saveCatalogName` join the policy table, bringing the managed fields to 113. A config that already named one of them as a plain setting keeps working.
+`warnUnusedOverrides`, `catalogPrune` and `saveCatalogName` join the policy table, bringing the managed fields to 113. A config that already set `warnUnusedOverrides` keeps working. One that set `catalogPrune` or `saveCatalogName` used to fail as a pnpm 12 setting the plugin does not manage, and now builds and ships it.
 
 ## Features
 
 ### Nested `overrides` and `catalog`
 
-`overrides` takes `{ rules, unused }` as well as a flat map, and `catalog` takes `{ entries, mode, defaultSaveTarget, unused }` as well as a flat map. The build desugars them into the shape pnpm hands the hook, so the shipped payload never contains `catalog`.
+`overrides` takes `{ rules, unused }` as well as a flat map, and `catalog` takes `{ entries, mode, defaultSaveTarget, unused }` as well as a flat map. A value is the nested form exactly when its `rules` or `entries` key holds a mapping, as pnpm reads it; a `rules` or `entries` key holding a version is a package of the flat map. The build desugars them into the shape pnpm hands the hook, so the shipped payload never contains `catalog`.
 
 ```ts
 overrides: { rules: { "left-pad": "1.3.0" }, unused: "ignore" },
 catalog: { entries: { effect: "^4.0.0" }, unused: "prune" },
 ```
 
-`catalog` supports `:exact` and `:peers` variants, `overridesFromCatalogs` pinning with `catalog: "default"`, and `upgrade` discovery.
+A `catalog` gets `overridesFromCatalogs` pinning with `catalog: "default"`, divergence warnings and `upgrade` discovery. The `:exact` and `:peers` variants need the default catalog declared as `catalogs.default`.
 
 ### Export keeps the file's spelling
 

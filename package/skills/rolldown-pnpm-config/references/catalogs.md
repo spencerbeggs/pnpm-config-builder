@@ -17,9 +17,10 @@ call. `upgrade` and `sync` read and rewrite it statically through the AST.
 The default catalog is declared as `catalogs.default` or as the top-level
 `catalog` setting, in a flat or nested form (see "`overrides` and `catalog`:
 two forms each" in [options.md](options.md)); never both, which fails the
-build. Either spelling ships as `catalogs.default` and is a full catalog:
-`:exact` and `:peers` variants, `overridesFromCatalogs` pinning and `upgrade`
-discovery apply to it. A consumer writes `catalog:` or `catalog:default`.
+build. Either spelling ships as `catalogs.default`, and
+`overridesFromCatalogs` pinning, divergence warnings and `upgrade` discovery
+apply to it. The `:exact` and `:peers` variants need `catalogs.default`: the
+`catalog` setting takes plain ranges, with no `exact` or `peer`. A consumer writes `catalog:` or `catalog:default`.
 
 ## Specifiers
 

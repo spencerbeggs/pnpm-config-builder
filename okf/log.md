@@ -9,6 +9,7 @@
 * Added The kit's settings catalog decides what the plugin supports
 * Updated export and preview commands
 * Updated { base, manifest, name } contract
+* Updated LocalDirective
 
 ## 2026-11-29
 

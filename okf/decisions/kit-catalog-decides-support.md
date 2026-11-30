@@ -8,7 +8,7 @@ tags:
   - compat
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:23:27Z
+  at: 2026-11-30T20:43:21Z
 sources:
   - id: freeze
     resource: ../../package/src/plugin/freeze.ts
@@ -24,7 +24,7 @@ sources:
     resource: scratch pnpm 12.24 workspace, run 2026-11-30
 x-okfit-integrity:
   generated:
-    body: 04fe730508066b3e
+    body: 4c45ffc3bf80a68b
 ---
 
 # The kit's settings catalog decides what the plugin supports
@@ -64,10 +64,14 @@ pnpm's hook receives, and the runtime is unchanged.[^freeze]
 carry the second-form twins (`warnUnusedOverrides`, `catalogPrune`,
 `saveCatalogName`) are managed fields.[^registry]
 
-`catalog` is a full peer of `catalogs.default`, not a shorthand: `freeze`
-folds it as `{ packages: entries }` before `normalizeCatalogs`, so `:exact`
-and `:peers` variants, `overridesFromCatalogs` pinning, divergence warnings
-and `upgrade` discovery all apply to it. A sub-key together with its twin,
+`catalog` is the default catalog, not a shorthand: `freeze` folds it as
+`{ packages: entries }` before `normalizeCatalogs`, so `overridesFromCatalogs`
+pinning, divergence warnings and `upgrade` discovery all apply to it. The
+`:exact` and `:peers` variants do not: they need a declaration's
+`exact: true` or `{ range, peer }` entries, which the kit's `catalog` type
+does not admit, so they need `catalogs.default`. Which form a value is comes
+from the kit's `PnpmPackageMap`: the nested form exactly when `rules` or
+`entries` holds a mapping. A sub-key together with its twin,
 or `catalog` together with `catalogs.default`, fails the build naming both
 keys.
 

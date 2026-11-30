@@ -44,9 +44,9 @@ unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
 
 pnpm 12 accepts a flat form and a nested form of both settings, and so does
 the plugin. The flat form is a map of package to value. The nested form is an
-object with `rules` (overrides) or `entries` (catalog) beside the sub-keys. An
-object with neither `rules` nor `entries` is a flat map, so a package named
-`unused` is a package.
+object whose `rules` (overrides) or `entries` (catalog) key holds a mapping,
+beside the sub-keys. Anything else is a flat map, so a package named `unused`,
+or a `rules` or `entries` key holding a version, is a package.
 
 ```ts
 overrides: { rules: { "left-pad": "1.3.0" }, unused: "ignore" },
@@ -65,19 +65,24 @@ catalog: { entries: { effect: "^4.0.0" }, mode: "strict", unused: "prune" },
 | `catalog.defaultSaveTarget` | `saveCatalogName` |
 | `catalog.unused` `prune` / `ignore` | `catalogPrune` `true` / `false` |
 
-`catalog` is a full catalog, not a shorthand: the default catalog ships as
-`catalogs.default`, with `:exact` and `:peers` variants, `overridesFromCatalogs`
-pinning (`catalog: "default"`), divergence warnings and `upgrade` discovery.
-`local.catalog` replaces the managed default catalog by name, like
-`local.catalogs.<name>`. An empty catalog (`entries: {}`) ships no
+`catalog` is the default catalog, not a shorthand: it ships as
+`catalogs.default`, with `overridesFromCatalogs` pinning (`catalog: "default"`),
+divergence warnings and `upgrade` discovery. The `:exact` and `:peers` variants
+need `catalogs.default`. A bare `local.catalog` replaces the managed default
+catalog, like `local.catalogs.<name>`; a directive's `union`/`merge` lays its
+packages over the managed ones, `difference` removes the listed packages and
+`rewrite` drops the file's own entries. `local.catalog` beside a
+`local.catalogs` that also names `default` fails. An empty catalog (`entries: {}`) ships no
 `catalogs.default`.
 
 These fail the build with a `ConfigError` naming both keys: a sub-key together
 with its twin setting (`overrides.unused` and `warnUnusedOverrides`);
 `catalog` together with `catalogs.default`; a `value`, `enforcement` or
-`excludeByRepo` wrapper on `catalog`; a foreign key beside `rules` or
-`entries`; a non-object `rules` or `entries`; an `unused` outside its two
-values. `local` goes through the same checks.
+`excludeByRepo` wrapper on `catalog`; a key beside a mapping `rules` or
+`entries` that is not one of its options; an option outside its values, such
+as an `unused` other than its two. `local` goes through the same checks. A
+`pnpm-workspace.yaml` that sets a sub-key beside its twin is accepted on
+export, preview and `sync --check`, the sub-key winning as pnpm reads it.
 
 ### `sync`
 
