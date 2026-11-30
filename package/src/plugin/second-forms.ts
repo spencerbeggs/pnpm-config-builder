@@ -1,10 +1,14 @@
 /**
  * Desugaring of pnpm 12's second forms: the nested `overrides` and `catalog`
- * objects. Pure TypeScript with no Effect dependency, so the CLI's static
- * paths can use it as well as `freeze`.
+ * objects. Pure and synchronous, so the CLI's static paths can use it as well
+ * as `freeze`; the map-or-section rule is the kit's `PnpmPackageMap`.
  *
  * @packageDocumentation
  */
+
+import type { PnpmPackageMapRead, PnpmPackageMapSetting } from "@effected/pnpm";
+import { PnpmPackageMap } from "@effected/pnpm";
+import { Result } from "effect";
 
 /** Keys recognized by the wrapped `{ value, enforcement?, excludeByRepo? }` form. */
 const WRAPPED_KEYS = new Set(["value", "enforcement", "excludeByRepo"]);
@@ -37,6 +41,21 @@ export function isWrappedField(input: unknown): input is { value: unknown } {
 export type CatalogShape = "declaration" | "map";
 
 /**
+ * Options for {@link desugarSecondForms}.
+ *
+ * @internal
+ */
+export interface DesugarOptions {
+	/** `"declaration"` (default) folds `catalog` as `{ packages }`; `"map"` writes the plain entries. */
+	readonly catalogShape?: CatalogShape;
+	/**
+	 * What a nested sub-key beside its twin setting does: `"error"` (default)
+	 * refuses it; `"nestedWins"` lets the sub-key set the twin, as pnpm does.
+	 */
+	readonly twinConflict?: "error" | "nestedWins";
+}
+
+/**
  * The nested sub-key to managed-setting table, the one source for the desugar
  * and for export's respelling back into the file's nested form.
  *
@@ -53,77 +72,66 @@ export const SUB_KEYS = {
 } as const;
 
 /**
- * Classify an `overrides` or `catalog` value: `"nested"` when it carries the
- * container key (`rules` or `entries`), `"flat"` for a plain package map, and
- * `undefined` when it is not an object.
+ * Split a `catalog` or `overrides` value into its package map and section
+ * options through the kit's `PnpmPackageMap.readResult`: the value is the
+ * section exactly when `entries` / `rules` holds a mapping, so a key holding a
+ * specifier string is a package of the plain map. A refused option (a key
+ * beside the map that is not an option, or an option outside its values) is
+ * thrown with the `where` prefix.
+ */
+function readSection(where: string, field: PnpmPackageMapSetting, value: unknown): PnpmPackageMapRead {
+	const read = PnpmPackageMap.readResult(value, field);
+	if (Result.isFailure(read)) throw new Error(`${where}: ${read.failure.message}`);
+	return read.success;
+}
+
+/**
+ * Classify an `overrides` or `catalog` value by the kit's rule: `"nested"`
+ * when its `rules` / `entries` key holds a mapping, `"flat"` for a plain
+ * package map, and `undefined` when it is not an object.
  *
  * @internal
  */
-export function secondFormOf(value: unknown, field: "overrides" | "catalog"): "nested" | "flat" | undefined {
+export function secondFormOf(value: unknown, field: PnpmPackageMapSetting): "nested" | "flat" | undefined {
 	if (!isRecord(value)) return undefined;
-	return SUB_KEYS[field].container in value ? "nested" : "flat";
+	return PnpmPackageMap.read(value, field).section ? "nested" : "flat";
 }
 
-function foreignKeys(where: string, field: "overrides" | "catalog", obj: Record<string, unknown>): void {
-	const allowed = new Set<string>(Object.keys(SUB_KEYS[field]));
-	allowed.delete("container");
-	allowed.add(SUB_KEYS[field].container);
-	const foreign = Object.keys(obj).filter((k) => !allowed.has(k));
-	if (foreign.length > 0) {
-		throw new Error(
-			`${where}: ${field}.${SUB_KEYS[field].container} cannot sit beside ${foreign.map((k) => `${field}.${k}`).join(", ")}; ` +
-				`keep ${field}.${SUB_KEYS[field].container} and move those packages inside it, or drop ${field}.${SUB_KEYS[field].container} to use a plain map.`,
-		);
+/** Twin settings collected from the sub-keys, checked against the input's own. */
+interface Twins {
+	readonly input: Readonly<Record<string, unknown>>;
+	readonly where: string;
+	readonly conflict: "error" | "nestedWins";
+	readonly out: Record<string, unknown>;
+}
+
+function setTwin(twins: Twins, field: PnpmPackageMapSetting, sub: string, setting: string, value: unknown): void {
+	if (twins.conflict === "error" && twins.input[setting] !== undefined) {
+		throw new Error(`${twins.where}: ${field}.${sub} and ${setting} both set ${setting}; keep one of them.`);
 	}
+	twins.out[setting] = value;
 }
 
-function setTwin(
-	out: Record<string, unknown>,
-	input: Readonly<Record<string, unknown>>,
-	where: string,
-	field: "overrides" | "catalog",
-	sub: string,
-	setting: string,
-	value: unknown,
-): void {
-	if (setting in input) {
-		throw new Error(`${where}: ${field}.${sub} and ${setting} both set ${setting}; keep one of them.`);
-	}
-	out[setting] = value;
-}
-
-function mapUnused(where: string, field: string, value: unknown, map: Record<string, boolean>): boolean {
-	if (typeof value === "string" && Object.hasOwn(map, value)) return map[value] as boolean;
-	throw new Error(
-		`${where}: ${field}.unused must be one of ${Object.keys(map)
-			.map((k) => `"${k}"`)
-			.join(", ")}.`,
-	);
-}
-
-function flattenOverrides(
-	input: Readonly<Record<string, unknown>>,
-	where: string,
-	value: unknown,
-	out: Record<string, unknown>,
-): unknown {
-	if (secondFormOf(value, "overrides") !== "nested") return value;
-	const obj = value as Record<string, unknown>;
-	foreignKeys(where, "overrides", obj);
-	if ("unused" in obj) {
-		const spec = SUB_KEYS.overrides.unused;
+/** Set every twin a section's options name; the kit already checked their values. */
+function setTwins(twins: Twins, field: PnpmPackageMapSetting, options: Readonly<Record<string, unknown>>): void {
+	for (const [sub, spec] of Object.entries(SUB_KEYS[field])) {
+		if (sub === "container" || typeof spec !== "object" || options[sub] === undefined) continue;
+		const value = options[sub];
 		setTwin(
-			out,
-			input,
-			where,
-			"overrides",
-			"unused",
+			twins,
+			field,
+			sub,
 			spec.setting,
-			mapUnused(where, "overrides", obj.unused, spec.map),
+			"map" in spec ? (spec.map as Record<string, boolean>)[value as string] : value,
 		);
 	}
-	if (!isRecord(obj.rules)) throw new Error(`${where}: overrides.rules must be an object of override selectors.`);
-	return obj.rules;
+}
+
+function flattenOverrides(value: unknown, twins: Twins): unknown {
+	const read = readSection(twins.where, "overrides", value);
+	if (!read.section) return value;
+	setTwins(twins, "overrides", read.options);
+	return read.map;
 }
 
 /**
@@ -132,38 +140,41 @@ function flattenOverrides(
  * settings the plugin manages: `overrides` becomes its flat map, `catalog` folds
  * into `catalogs.default` (shaped by `catalogShape`), and the sub-keys set
  * `warnUnusedOverrides`, `catalogMode`, `saveCatalogName` and `catalogPrune`.
- * Returns a new object; the input is untouched.
+ * Which form a value is, and which section options pnpm accepts, is the kit's
+ * `PnpmPackageMap.readResult`; the twin table, the conflict checks, the fold and
+ * the wrapper are this module's. Returns a new object; the input is untouched.
  *
  * @param input - The authored config or parsed workspace settings.
  * @param where - Error prefix: `"config"`, `"local"` or `"pnpm-workspace.yaml"`.
- * @param catalogShape - `"declaration"` (default) writes `{ packages }`; `"map"` writes the plain entries.
- * @throws `Error` when a sub-key and its twin setting are both authored, when
- * `catalog` and `catalogs.default` both are, when `catalog` carries a wrapper
- * option, or when a foreign key sits beside `rules` or `entries`.
+ * @param options - See {@link DesugarOptions}.
+ * @throws `Error` when a sub-key and its twin setting are both authored (under
+ * `twinConflict: "error"`), when `catalog` and `catalogs.default` both are, when
+ * `catalog` carries a wrapper option, or when the kit refuses a section option.
  *
  * @internal
  */
 export function desugarSecondForms(
 	input: Readonly<Record<string, unknown>>,
 	where: string,
-	catalogShape: CatalogShape = "declaration",
+	options: DesugarOptions = {},
 ): Record<string, unknown> {
+	const catalogShape = options.catalogShape ?? "declaration";
 	const out: Record<string, unknown> = { ...input };
-	const twins: Record<string, unknown> = {};
+	const twins: Twins = { input, where, conflict: options.twinConflict ?? "error", out: {} };
 
-	if ("overrides" in out && out.overrides !== undefined) {
+	if (out.overrides !== undefined) {
 		const raw = out.overrides;
-		if (isWrappedField(raw)) {
-			out.overrides = { ...raw, value: flattenOverrides(input, where, raw.value, twins) };
-		} else {
-			out.overrides = flattenOverrides(input, where, raw, twins);
-		}
+		out.overrides = isWrappedField(raw)
+			? { ...raw, value: flattenOverrides(raw.value, twins) }
+			: flattenOverrides(raw, twins);
 	}
 
 	if ("catalog" in out) {
 		const raw = out.catalog;
 		delete out.catalog;
-		if (raw !== undefined) {
+		// A workspace file's bare `catalog:` parses to null: nothing declared.
+		const absent = raw === undefined || (raw === null && catalogShape === "map");
+		if (!absent) {
 			if (!isRecord(raw)) throw new Error(`${where}: catalog must be an object of package ranges.`);
 			if (isWrappedField(raw)) {
 				throw new Error(
@@ -171,39 +182,12 @@ export function desugarSecondForms(
 				);
 			}
 			const existing = out.catalogs;
-			if (isRecord(existing) && "default" in existing) {
+			if (isRecord(existing) && existing.default !== undefined) {
 				throw new Error(`${where}: catalog and catalogs.default both declare the default catalog; keep one of them.`);
 			}
-			let entries: unknown = raw;
-			if (secondFormOf(raw, "catalog") === "nested") {
-				foreignKeys(where, "catalog", raw);
-				entries = raw.entries;
-				if (!isRecord(entries)) throw new Error(`${where}: catalog.entries must be an object of package ranges.`);
-				const spec = SUB_KEYS.catalog;
-				if ("mode" in raw) setTwin(twins, input, where, "catalog", "mode", spec.mode.setting, raw.mode);
-				if ("defaultSaveTarget" in raw) {
-					setTwin(
-						twins,
-						input,
-						where,
-						"catalog",
-						"defaultSaveTarget",
-						spec.defaultSaveTarget.setting,
-						raw.defaultSaveTarget,
-					);
-				}
-				if ("unused" in raw) {
-					setTwin(
-						twins,
-						input,
-						where,
-						"catalog",
-						"unused",
-						spec.unused.setting,
-						mapUnused(where, "catalog", raw.unused, spec.unused.map),
-					);
-				}
-			}
+			const read = readSection(where, "catalog", raw);
+			setTwins(twins, "catalog", read.options);
+			const entries = read.map;
 			if (isRecord(entries) && Object.keys(entries).length > 0) {
 				const base = isRecord(existing) ? existing : {};
 				out.catalogs = { ...base, default: catalogShape === "map" ? entries : { packages: entries } };
@@ -211,6 +195,6 @@ export function desugarSecondForms(
 		}
 	}
 
-	Object.assign(out, twins);
+	Object.assign(out, twins.out);
 	return out;
 }

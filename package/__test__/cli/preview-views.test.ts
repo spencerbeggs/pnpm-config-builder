@@ -7,6 +7,12 @@ import { plainText } from "./utils/doc.js";
 const manifest: Manifest = { publicHoistPattern: { strategy: "arrayUnion", enforcement: "absent" } };
 
 describe("buildPreviewViews", () => {
+	it("previews a file whose nested sub-key sits beside its twin", () => {
+		const parsed = { overrides: { rules: { a: "^1" }, unused: "ignore" }, warnUnusedOverrides: true };
+		const v = buildPreviewViews({ managed: { overrides: { a: "^1" } }, parsed, manifest, rootName: "r" });
+		expect(plainText(v.full)).toContain("overrides:");
+	});
+
 	it("changes view shows preserved file: override as unchanged-or-kept, not removed", () => {
 		const managed = { overrides: { a: "^1" } };
 		const parsed = { overrides: { link: "file:/abs", a: "^1" }, packages: ["p/*"] };

@@ -67,6 +67,15 @@ describe("exportDrift", () => {
 			"  default.a  served 1, pnpm-workspace.yaml 2",
 		]);
 	});
+	it("reads a file whose nested sub-key sits beside its twin", () => {
+		assert.deepStrictEqual(
+			exportDrift({ default: { a: "1" } }, ["default"], {
+				catalog: { entries: { a: "1" }, mode: "strict" },
+				catalogMode: "prefer",
+			}),
+			[],
+		);
+	});
 	it("throws on catalog beside catalogs.default", () => {
 		assert.throws(
 			() =>

@@ -44,7 +44,7 @@ describe("desugarSecondForms", () => {
 	});
 
 	it("folds as a plain map for a workspace file", () => {
-		const out = desugarSecondForms(nested, "pnpm-workspace.yaml", "map") as Record<string, any>;
+		const out = desugarSecondForms(nested, "pnpm-workspace.yaml", { catalogShape: "map" }) as Record<string, any>;
 		expect(out.catalogs.default).toEqual({ a: "^1" });
 	});
 
@@ -80,11 +80,78 @@ describe("desugarSecondForms", () => {
 		);
 	});
 
-	it("refuses a non-object rules or entries", () => {
-		for (const bad of ["x", null, []]) {
-			expect(() => desugarSecondForms({ overrides: { rules: bad } }, "config")).toThrow(/overrides\.rules/);
-			expect(() => desugarSecondForms({ catalog: { entries: bad } }, "config")).toThrow(/catalog\.entries/);
-		}
+	it("reads a non-mapping rules or entries as a package of the plain map, as the kit does", () => {
+		// PnpmPackageMap: the value is the section exactly when that key holds a mapping.
+		expect(desugarSecondForms({ overrides: { rules: "1.0.0" } }, "config")).toEqual({ overrides: { rules: "1.0.0" } });
+		expect(desugarSecondForms({ catalog: { entries: "^1.0.0", foo: "^2" } }, "config")).toEqual({
+			catalogs: { default: { packages: { entries: "^1.0.0", foo: "^2" } } },
+		});
+		expect(desugarSecondForms({ overrides: { rules: "1.0.0", unused: "2.0.0" } }, "config")).toEqual({
+			overrides: { rules: "1.0.0", unused: "2.0.0" },
+		});
+	});
+
+	it("refuses an option outside its values, through the kit", () => {
+		expect(() => desugarSecondForms({ overrides: { rules: {}, unused: "nope" } }, "config")).toThrow(
+			/config: .*overrides\.unused.*warn, ignore/,
+		);
+		expect(() => desugarSecondForms({ catalog: { entries: {}, mode: "nope" } }, "config")).toThrow(
+			/config: .*catalog\.mode.*manual, strict, prefer/,
+		);
+	});
+
+	it("treats a present-but-undefined twin as absent", () => {
+		expect(
+			desugarSecondForms(
+				{ overrides: { rules: { a: "1" }, unused: "warn" }, warnUnusedOverrides: undefined },
+				"config",
+			),
+		).toEqual({ overrides: { a: "1" }, warnUnusedOverrides: true });
+		expect(
+			desugarSecondForms({ catalog: { a: "1" }, catalogs: { default: undefined, x: { packages: {} } } }, "config"),
+		).toEqual({ catalogs: { x: { packages: {} }, default: { packages: { a: "1" } } } });
+	});
+
+	it("treats a null catalog as absent on the map path", () => {
+		expect(
+			desugarSecondForms({ catalog: null, catalogs: { x: {} } }, "pnpm-workspace.yaml", { catalogShape: "map" }),
+		).toEqual({ catalogs: { x: {} } });
+	});
+
+	describe("twinConflict", () => {
+		const file = { overrides: { rules: { a: "1" }, unused: "ignore" }, warnUnusedOverrides: true };
+
+		it("refuses a sub-key beside its twin by default", () => {
+			expect(() => desugarSecondForms(file, "config")).toThrow(/overrides\.unused.*warnUnusedOverrides/);
+		});
+
+		it("lets the nested sub-key win on the consumer-file path", () => {
+			expect(
+				desugarSecondForms(file, "pnpm-workspace.yaml", { catalogShape: "map", twinConflict: "nestedWins" }),
+			).toEqual({
+				overrides: { a: "1" },
+				warnUnusedOverrides: false,
+			});
+			expect(
+				desugarSecondForms(
+					{ catalog: { entries: { a: "1" }, mode: "strict" }, catalogMode: "prefer" },
+					"pnpm-workspace.yaml",
+					{
+						catalogShape: "map",
+						twinConflict: "nestedWins",
+					},
+				),
+			).toEqual({ catalogs: { default: { a: "1" } }, catalogMode: "strict" });
+		});
+
+		it("still refuses catalog beside catalogs.default", () => {
+			expect(() =>
+				desugarSecondForms({ catalog: { a: "1" }, catalogs: { default: { b: "1" } } }, "pnpm-workspace.yaml", {
+					catalogShape: "map",
+					twinConflict: "nestedWins",
+				}),
+			).toThrow(/catalog and catalogs\.default/);
+		});
 	});
 
 	it("refuses a foreign key beside rules", () => {
@@ -99,5 +166,8 @@ describe("secondFormOf", () => {
 		expect(secondFormOf({ a: "1" }, "overrides")).toBe("flat");
 		expect(secondFormOf({ entries: {} }, "catalog")).toBe("nested");
 		expect(secondFormOf("x", "overrides")).toBeUndefined();
+		// The kit's rule: a non-mapping container is a package of the plain map.
+		expect(secondFormOf({ rules: "1.0.0" }, "overrides")).toBe("flat");
+		expect(secondFormOf({ entries: "^1.0.0", foo: "^2" }, "catalog")).toBe("flat");
 	});
 });

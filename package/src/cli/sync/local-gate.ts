@@ -58,8 +58,9 @@ export function exportedCatalogNames(served: ServedCatalogs, sync: ResolvedSync)
  * catalogs, and a `catalog` key, flat or nested, is the default catalog).
  * Rows are human-readable; empty means in sync.
  *
- * @throws `Error` when the workspace file declares the default catalog twice or
- * sets a nested sub-key beside its twin setting.
+ * @throws `Error` when the workspace file declares the default catalog twice
+ * or pnpm would refuse a section option. A nested sub-key beside its twin
+ * setting is accepted, the sub-key winning, as pnpm reads it.
  *
  * @internal
  */
@@ -68,7 +69,10 @@ export function exportDrift(
 	names: readonly string[],
 	workspace: Record<string, unknown>,
 ): readonly string[] {
-	const flat = desugarSecondForms(workspace, "pnpm-workspace.yaml", "map");
+	const flat = desugarSecondForms(workspace, "pnpm-workspace.yaml", {
+		catalogShape: "map",
+		twinConflict: "nestedWins",
+	});
 	const catalogs = Predicate.isObject(flat.catalogs) ? (flat.catalogs as Record<string, unknown>) : {};
 	const rows: string[] = [];
 	for (const name of names) {

@@ -130,12 +130,22 @@ export function discoverCatalogEntries(
 	}
 
 	// `catalog` is the default catalog in pnpm's own spelling: flat package
-	// entries, or `{ entries, ... }`. Freeze refuses it beside
-	// `catalogs.default`; discovery just reports both.
+	// entries, or `{ entries, ... }`. It is the section exactly when `entries`
+	// holds a mapping (the kit's `PnpmPackageMap` rule, here over the AST); an
+	// `entries` holding a range is a package of the flat map. Freeze refuses it
+	// beside `catalogs.default`; discovery just reports both.
 	const defaultCatalog = prop(arg, "catalog");
 	if (defaultCatalog?.type === "ObjectExpression") {
-		const packages = prop(defaultCatalog, "entries") ?? defaultCatalog;
-		if (packages.type === "ObjectExpression") {
+		const section = prop(defaultCatalog, "entries");
+		// An `entries` that is neither a mapping nor a literal (a variable) cannot
+		// be classified statically, so nothing under `catalog` is reported.
+		const packages =
+			section === undefined || section.type === "Literal"
+				? defaultCatalog
+				: section.type === "ObjectExpression"
+					? section
+					: undefined;
+		if (packages !== undefined) {
 			if (!declared.includes("default")) declared.push("default");
 			walkPackages("default", packages);
 		}

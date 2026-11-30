@@ -156,4 +156,17 @@ describe("effectiveManaged second forms", () => {
 		expect(out.catalogs).toEqual({ default: { a: "^1" } });
 		expect("catalog" in out).toBe(false);
 	});
+
+	it("accepts a file's nested sub-key beside its twin, the nested one winning as pnpm does", () => {
+		const parsed = { overrides: { rules: { foo: "file:./foo" }, unused: "ignore" }, warnUnusedOverrides: true };
+		const out = effectiveManaged({ overrides: { a: "1" } }, undefined, parsed, {}, undefined);
+		expect(out.overrides).toEqual({ a: "1", foo: "file:./foo" });
+	});
+
+	it("still refuses a local nested sub-key beside its twin", () => {
+		const local = { overrides: { rules: { a: "1" }, unused: "ignore" }, warnUnusedOverrides: true };
+		expect(() => effectiveManaged({}, local, {}, {}, undefined)).toThrow(
+			/local: overrides\.unused.*warnUnusedOverrides/,
+		);
+	});
 });

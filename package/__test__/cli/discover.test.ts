@@ -43,6 +43,12 @@ describe("discoverCatalogEntries", () => {
 		expect(skipped).toEqual([]);
 	});
 
+	it("reads a catalog whose entries key holds a range as a plain map, as the kit does", () => {
+		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: {}, catalog: { entries: "^1.0.0", foo: "^2.0.0" } });`;
+		const { entries } = discoverCatalogEntries(src, "x.ts");
+		expect(entries.map((e) => e.pkg).sort()).toEqual(["entries", "foo"]);
+	});
+
 	it("skips a non-rewritable range under catalog", () => {
 		const { entries, skipped } = discoverCatalogEntries(
 			`import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: {}, catalog: { a: "1.x || 2" } });`,

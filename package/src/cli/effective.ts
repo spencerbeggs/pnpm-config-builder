@@ -34,7 +34,7 @@ function desugarLocal(local: Record<string, unknown>): Record<string, unknown> {
 			else delete unwrapped[field];
 		}
 	}
-	const out = desugarSecondForms(unwrapped, "local", "map");
+	const out = desugarSecondForms(unwrapped, "local", { catalogShape: "map" });
 	for (const [field, directive] of Object.entries(directives)) {
 		out[field] = out[field] === undefined ? directive : { ...directive, value: out[field] };
 	}
@@ -70,7 +70,10 @@ export function effectiveManaged(
 	const out: Record<string, unknown> = { ...managed };
 	applyExcludeByRepo(out, manifest, rootName);
 	const flatLocal = local === undefined ? undefined : desugarLocal(local);
-	const flatParsed = desugarSecondForms(parsed, "pnpm-workspace.yaml", "map");
+	const flatParsed = desugarSecondForms(parsed, "pnpm-workspace.yaml", {
+		catalogShape: "map",
+		twinConflict: "nestedWins",
+	});
 
 	const keepFileFields = [...UNION_EXPORT_FIELDS, ...MAP_EXPORT_FIELDS].filter((f) => f in out || f in flatParsed);
 	const localFields = Object.keys(flatLocal ?? {}).filter((f) => WORKSPACE_FIELDS.has(f));
