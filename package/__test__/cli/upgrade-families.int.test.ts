@@ -2,8 +2,16 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "@effect/vitest";
 import { CliUiTest } from "@effected/cli-kit/ui/testing";
+import { ReleaseAgeGate } from "@effected/pnpm";
 import { Effect, Exit } from "effect";
-import { UpgradeUsageError, checkOutcome, runUpgrade } from "../../src/cli/commands/upgrade.js";
+import {
+	UpgradeUsageError,
+	checkOutcome,
+	readCatalogSource,
+	resolveForWalk,
+	runUpgrade,
+	walkInteropEdits,
+} from "../../src/cli/commands/upgrade.js";
 import { EXIT_CODES } from "../../src/cli/exit-codes.js";
 import { makeWorkspaceResolver } from "../../src/cli/workspace-resolve.js";
 import { plainText } from "./utils/doc.js";
@@ -254,6 +262,34 @@ describe("interop groups with an entry the run does not own", () => {
 			expect(written).toContain('"@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0"');
 			expect(out.changed.map((r) => r.pkg)).not.toContain("@fix/bumped");
 		}).pipe(provideNodeFs),
+	);
+
+	it.effect(
+		"the interactive walk keeps the workspace entry in the group: an npm pick it cannot satisfy is a conflict",
+		() =>
+			Effect.gen(function* () {
+				const file = writeTmpConfig(WORKSPACE_INTEROP);
+				const { entries } = yield* readCatalogSource(file);
+				const walk = yield* resolveForWalk(
+					entries,
+					workspaceInteropResolver,
+					ReleaseAgeGate.combine(),
+					() => Effect.void,
+				);
+				expect(walk.interopModels.get("fx")?.members.has("@fix/bumped")).toBe(true);
+				const item = walk.items.find((i) => i.entry.pkg === "peerdep");
+				const chosen = item?.candidates.find((c) => c.version === "1.1.0");
+				if (item === undefined || chosen === undefined) return yield* Effect.die("no peerdep 1.1.0 candidate");
+				const out = walkInteropEdits(walk.interopByCatalog, walk.interopModels, [{ item, chosen }], walk.pinned);
+				expect(out.conflicts).toEqual([{ pkg: "peerdep", ceiling: "1.1.0", blockedBy: "@fix/bumped ^0.3.0" }]);
+				// The pinned workspace entry is read in, never written or counted.
+				const bumped = entries.find((e) => e.pkg === "@fix/bumped");
+				const bumpedSpans = [bumped?.rangeSpan[0], bumped?.peer?.span[0]];
+				expect(bumpedSpans.every((at) => at !== undefined)).toBe(true);
+				expect(out.edits.filter((e) => bumpedSpans.includes(e.span[0]))).toEqual([]);
+				expect(out.edits.length).toBeGreaterThan(0);
+				expect(out.changed).toBe(1);
+			}).pipe(provideNodeFs),
 	);
 });
 

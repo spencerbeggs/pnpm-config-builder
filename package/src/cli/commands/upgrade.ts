@@ -1035,8 +1035,14 @@ function warnUnresolved(unresolved: readonly string[], causes: ReadonlyMap<strin
  * moved ahead of the walk). Interactively the live table IS the reconcile;
  * `--yes`/CI keeps the auto-reconcile (`runUpgrade`). Each phase reports
  * progress, which an interactive run draws as a live view.
+ *
+ * A workspace interop entry is a read-only row, but it stays in its catalog's
+ * group, pinned at its current version (`pinned`), so an npm pick whose peer
+ * it does not satisfy shows as a conflict, as `runUpgrade` reports it.
+ *
+ * @internal
  */
-function resolveForWalk(
+export function resolveForWalk(
 	entries: readonly CatalogEntry[],
 	resolver: Resolver,
 	gate: ReleaseAgeGate,
@@ -1058,8 +1064,9 @@ function resolveForWalk(
 		const items = yield* buildWalkItems(entries, versions.gated).pipe(
 			Effect.mapError((e) => new UpgradeError({ message: e.message })),
 		);
+		const pinned = new Set(entries.filter((e) => e.strategy === "interop" && e.source === "workspace"));
 		const interopByCatalog = new Map<string, CatalogEntry[]>();
-		for (const e of owned) {
+		for (const e of [...owned, ...pinned]) {
 			if (e.strategy !== "interop") continue;
 			const list = interopByCatalog.get(e.catalog) ?? [];
 			list.push(e);
@@ -1073,7 +1080,9 @@ function resolveForWalk(
 			for (const [catalog, group] of interopByCatalog) {
 				const candByPkg = new Map<string, string[]>();
 				for (const e of group) {
-					const it = items.find((i) => i.entry.catalog === catalog && i.entry.pkg === e.pkg);
+					const it = pinned.has(e)
+						? undefined
+						: items.find((i) => i.entry.catalog === catalog && i.entry.pkg === e.pkg);
 					candByPkg.set(e.pkg, it ? it.candidates.map((c) => c.version) : [bareVersion(e.currentRange)]);
 				}
 				interopModels.set(catalog, yield* buildGroupModel(candByPkg, fetchPeer));
@@ -1081,8 +1090,52 @@ function resolveForWalk(
 			}
 			yield* report({ _tag: "Finished", label: "Resolved peer dependencies" });
 		}
-		return { versions, items, interopByCatalog, interopModels };
+		return { versions, items, interopByCatalog, interopModels, pinned };
 	});
+}
+
+/**
+ * The interactive interop write: the user's final picks and the live-derived
+ * peer floors, written as picked (no auto-downgrade; the live table already
+ * surfaced any conflict). A `pinned` member is read in at its current version
+ * so its dependents' peers and conflicts count it, but gets no edit and is
+ * never counted as a change.
+ *
+ * @internal
+ */
+export function walkInteropEdits(
+	interopByCatalog: ReadonlyMap<string, readonly CatalogEntry[]>,
+	interopModels: ReadonlyMap<string, GroupModel>,
+	decisions: readonly Decision[],
+	pinned: ReadonlySet<CatalogEntry>,
+): { edits: Edit[]; conflicts: InteropConflict[]; changed: number } {
+	const edits: Edit[] = [];
+	const conflicts: InteropConflict[] = [];
+	let changed = 0;
+	for (const [catalog, group] of interopByCatalog) {
+		const model = interopModels.get(catalog);
+		if (model === undefined) continue;
+		const selected = new Map<string, string>();
+		for (const e of group) {
+			const d = decisions.find((dd) => dd.item.entry.catalog === catalog && dd.item.entry.pkg === e.pkg);
+			selected.set(e.pkg, d ? d.chosen.version : bareVersion(e.currentRange));
+		}
+		const { peer, conflict } = computeGroupPeers(model, selected);
+		const moving = group.filter((e) => !pinned.has(e));
+		edits.push(...buildInteropEdits(moving, { resolved: selected, peers: peer, conflicts: [] }));
+		for (const [pkg, blockedBy] of conflict) {
+			conflicts.push({ pkg, ceiling: selected.get(pkg) ?? "", blockedBy });
+		}
+		for (const e of moving) {
+			const version = selected.get(e.pkg);
+			if (version === undefined) continue;
+			const rangeChanged = `${e.operator}${version}` !== e.currentRange;
+			const newPeer = peer.get(e.pkg);
+			const peerChanged = newPeer !== undefined && (e.peer ? newPeer !== e.peer.value : true);
+			if (rangeChanged || peerChanged) changed++;
+		}
+	}
+	return { edits, conflicts, changed };
 }
 
 /**
@@ -1311,7 +1364,7 @@ export const upgradeCommand = Command.make(
 				]);
 				return yield* warnUnresolved(versions.unresolved, versions.causes);
 			}
-			const { versions, items, interopByCatalog, interopModels } = yield* withProgress((report) =>
+			const { versions, items, interopByCatalog, interopModels, pinned } = yield* withProgress((report) =>
 				resolveForWalk(entries, resolver, gate, report),
 			);
 			// Show every discovered row — up-to-date rows included, as non-selectable
@@ -1346,31 +1399,11 @@ export const upgradeCommand = Command.make(
 			// reported. Interop edits are built separately and EXCLUDED from buildEdits
 			// so the two never emit a range edit over the same span.
 			const nonInteropDecisions = decisions.filter((d) => d.item.entry.strategy !== "interop");
-			const interopEdits: Edit[] = [];
-			const allConflicts: InteropConflict[] = [];
-			let interopChanged = 0;
-			for (const [catalog, group] of interopByCatalog) {
-				const model = interopModels.get(catalog);
-				if (model === undefined) continue;
-				const selected = new Map<string, string>();
-				for (const e of group) {
-					const d = decisions.find((dd) => dd.item.entry.catalog === catalog && dd.item.entry.pkg === e.pkg);
-					selected.set(e.pkg, d ? d.chosen.version : bareVersion(e.currentRange));
-				}
-				const { peer, conflict } = computeGroupPeers(model, selected);
-				interopEdits.push(...buildInteropEdits(group, { resolved: selected, peers: peer, conflicts: [] }));
-				for (const [pkg, blockedBy] of conflict) {
-					allConflicts.push({ pkg, ceiling: selected.get(pkg) ?? "", blockedBy });
-				}
-				for (const e of group) {
-					const version = selected.get(e.pkg);
-					if (version === undefined) continue;
-					const rangeChanged = `${e.operator}${version}` !== e.currentRange;
-					const newPeer = peer.get(e.pkg);
-					const peerChanged = newPeer !== undefined && (e.peer ? newPeer !== e.peer.value : true);
-					if (rangeChanged || peerChanged) interopChanged++;
-				}
-			}
+			const {
+				edits: interopEdits,
+				conflicts: allConflicts,
+				changed: interopChanged,
+			} = walkInteropEdits(interopByCatalog, interopModels, decisions, pinned);
 
 			// Validate the planned edits against the UNGATED version list. Interactively a
 			// rejection is DROPPED and REPORTED — one bad package must not block an
