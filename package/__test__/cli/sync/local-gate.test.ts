@@ -61,6 +61,19 @@ describe("exportDrift", () => {
 			[],
 		);
 	});
+	it("finds the default catalog under catalog", () => {
+		assert.deepStrictEqual(exportDrift({ default: { a: "1" } }, ["default"], { catalog: { a: "1" } }), []);
+		assert.deepStrictEqual(exportDrift({ default: { a: "1" } }, ["default"], { catalog: { entries: { a: "2" } } }), [
+			"  default.a  served 1, pnpm-workspace.yaml 2",
+		]);
+	});
+	it("throws on catalog beside catalogs.default", () => {
+		assert.throws(
+			() =>
+				exportDrift({ default: { a: "1" } }, ["default"], { catalog: { a: "1" }, catalogs: { default: { a: "1" } } }),
+			/catalog and catalogs.default/,
+		);
+	});
 });
 
 describe("readServedCatalogs", () => {

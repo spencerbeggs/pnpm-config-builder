@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Fmt } from "@effected/cli-kit";
 import { Data, Effect, Predicate } from "effect";
+import { desugarSecondForms } from "../../plugin/second-forms.js";
 import type { ResolvedSync } from "./config.js";
 
 /**
@@ -54,7 +55,11 @@ export function exportedCatalogNames(served: ServedCatalogs, sync: ResolvedSync)
 /**
  * Per exported catalog, the packages whose served range differs from the
  * parsed `pnpm-workspace.yaml` mapping (its `catalogs` key holds the named
- * catalogs). Rows are human-readable; empty means in sync.
+ * catalogs, and a `catalog` key, flat or nested, is the default catalog).
+ * Rows are human-readable; empty means in sync.
+ *
+ * @throws `Error` when the workspace file declares the default catalog twice or
+ * sets a nested sub-key beside its twin setting.
  *
  * @internal
  */
@@ -63,7 +68,8 @@ export function exportDrift(
 	names: readonly string[],
 	workspace: Record<string, unknown>,
 ): readonly string[] {
-	const catalogs = Predicate.isObject(workspace.catalogs) ? (workspace.catalogs as Record<string, unknown>) : {};
+	const flat = desugarSecondForms(workspace, "pnpm-workspace.yaml", "map");
+	const catalogs = Predicate.isObject(flat.catalogs) ? (flat.catalogs as Record<string, unknown>) : {};
 	const rows: string[] = [];
 	for (const name of names) {
 		const want = served[name] ?? {};

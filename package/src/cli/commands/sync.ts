@@ -14,7 +14,7 @@ import { renderCommitMessage } from "../sync/commit-message.js";
 import type { ResolvedSync } from "../sync/config.js";
 import { SyncConfigError, resolveEvaluatedSync } from "../sync/config.js";
 import { applyFloorEdits, describeFloorEdits, planFloorEdits } from "../sync/floors.js";
-import { exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
+import { LocalGateError, exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
 import type { MembershipResult, SyncWorkspaceError } from "../sync/membership.js";
 import {
 	MEMBERSHIP_REMEDY,
@@ -472,7 +472,12 @@ function exportSection(configFile: string, rootDir: string, sync: ResolvedSync) 
 			const source = yield* fs.readFileString(path.join(rootDir, "pnpm-workspace.yaml"));
 			const workspace = yield* PnpmWorkspaceFile.parse(source);
 			const names = exportedCatalogNames(served.success, sync);
-			return findings("export", exportDrift(served.success, names, { ...workspace.value }), EXPORT_REMEDY);
+			// The desugar throws on a second-form conflict in the file; report it, never a defect.
+			const rows = yield* Effect.try({
+				try: () => exportDrift(served.success, names, { ...workspace.value }),
+				catch: (cause) => new LocalGateError({ message: Fmt.errorText(cause) }),
+			});
+			return findings("export", rows, EXPORT_REMEDY);
 		}),
 	);
 }

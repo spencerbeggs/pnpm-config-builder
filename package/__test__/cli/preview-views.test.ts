@@ -47,4 +47,33 @@ describe("buildPreviewViews", () => {
 		expect(text).toContain("foo");
 		expect(text).not.toMatch(/^- .*bar/m);
 	});
+
+	it("simulated view shows a nested overrides file's managed overrides flat, and the default catalog as catalogs.default", () => {
+		const managed = { overrides: { a: "^1" }, catalogs: { default: { typescript: "^5" } } };
+		const parsed = { overrides: { rules: { a: "^2" }, unused: "warn" }, catalog: { typescript: "^4" } };
+		const v = buildPreviewViews({ managed, parsed, manifest, rootName: "r" });
+		const text = plainText(v.simulated);
+		expect(text).toContain("a: ^1");
+		expect(text).toContain("catalogs:");
+		expect(text).not.toContain("rules");
+		expect(text).not.toMatch(/^catalog:/m);
+	});
+
+	it("changes view previews a catalog: file with exactly one default-catalog key", () => {
+		const managed = { catalogs: { default: { typescript: "^5" } } };
+		const parsed = { catalog: { typescript: "^4" } };
+		const v = buildPreviewViews({ managed, parsed, manifest, rootName: "r" });
+		const text = plainText(v.changes);
+		expect(text).toContain("catalog:");
+		expect(text).toContain("typescript: ^4 → ^5");
+		expect(text).not.toContain("catalogs:");
+		expect(text).not.toContain("default:");
+	});
+
+	it("throws on a second-form conflict in the file", () => {
+		const parsed = { catalog: { a: "1" }, catalogs: { default: { a: "1" } } };
+		expect(() => buildPreviewViews({ managed: {}, parsed, manifest, rootName: "r" })).toThrow(
+			/catalog and catalogs.default/,
+		);
+	});
 });
