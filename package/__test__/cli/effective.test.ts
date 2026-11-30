@@ -109,3 +109,50 @@ describe("effectiveManaged map default", () => {
 		expect(out.allowedDeprecatedVersions).toEqual({ a: "1" });
 	});
 });
+
+describe("effectiveManaged second forms", () => {
+	it("preserves file: entries from a nested overrides file", () => {
+		const parsed = { overrides: { unused: "ignore", rules: { foo: "file:./foo" } } };
+		const out = effectiveManaged({ overrides: { a: "1" } }, undefined, parsed, {}, undefined);
+		expect(out.overrides).toEqual({ a: "1", foo: "file:./foo" });
+	});
+
+	it("local.catalog overrides one package and is written once", () => {
+		const managed = { catalogs: { default: { a: "^1" }, silk: { b: "^2" } } };
+		const out = effectiveManaged(managed, { catalog: { a: "^9" } }, {}, {}, undefined);
+		const catalogs = out.catalogs as Record<string, Record<string, string>>;
+		expect(catalogs.default?.a).toBe("^9");
+		expect(catalogs.silk).toEqual({ b: "^2" }); // only the default catalog is touched
+		expect("catalog" in out).toBe(false);
+	});
+
+	it("folds local.catalog into a local catalogs directive's value", () => {
+		const managed = { catalogs: { silk: { b: "^2" } } };
+		const local = { catalog: { a: "^9" }, catalogs: { strategy: "union", value: { mine: { c: "^3" } } } };
+		const out = effectiveManaged(managed, local, {}, {}, undefined);
+		expect(out.catalogs).toEqual({ silk: { b: "^2" }, mine: { c: "^3" }, default: { a: "^9" } });
+	});
+
+	it("refuses local.catalog beside local.catalogs.default", () => {
+		const local = { catalog: { a: "^9" }, catalogs: { default: { a: "^8" } } };
+		expect(() => effectiveManaged({}, local, {}, {}, undefined)).toThrow(/local: catalog and catalogs\.default/);
+	});
+
+	it("desugars a nested local.overrides directive value", () => {
+		const local = { overrides: { strategy: "union", value: { rules: { b: "2" } } } };
+		const out = effectiveManaged({ overrides: { a: "1" } }, local, {}, {}, undefined);
+		expect(out.overrides).toEqual({ a: "1", b: "2" });
+	});
+
+	it("merges a file's catalog as the default catalog", () => {
+		const out = effectiveManaged(
+			{ catalogs: { default: { a: "^1" } } },
+			undefined,
+			{ catalog: { a: "^0" } },
+			{},
+			undefined,
+		);
+		expect(out.catalogs).toEqual({ default: { a: "^1" } });
+		expect("catalog" in out).toBe(false);
+	});
+});

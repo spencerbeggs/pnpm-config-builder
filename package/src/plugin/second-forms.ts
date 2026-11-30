@@ -36,8 +36,13 @@ export function isWrappedField(input: unknown): input is { value: unknown } {
  */
 export type CatalogShape = "declaration" | "map";
 
-/** The nested sub-key to managed-setting table, the one source for the desugar. */
-const SUB_KEYS = {
+/**
+ * The nested sub-key to managed-setting table, the one source for the desugar
+ * and for export's respelling back into the file's nested form.
+ *
+ * @internal
+ */
+export const SUB_KEYS = {
 	overrides: { container: "rules", unused: { setting: "warnUnusedOverrides", map: { warn: true, ignore: false } } },
 	catalog: {
 		container: "entries",

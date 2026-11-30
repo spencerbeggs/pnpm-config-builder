@@ -167,7 +167,6 @@ describe("MAP_EXPORT_FIELDS", () => {
 			"packageExtensions",
 			"allowedDeprecatedVersions",
 			"updateConfig",
-			"catalog",
 			"patchedDependencies",
 			"configDependencies",
 			"nodeDownloadMirrors",
@@ -177,6 +176,8 @@ describe("MAP_EXPORT_FIELDS", () => {
 		expect([...MAP_EXPORT_FIELDS].sort()).toEqual([...expected].sort());
 		expect(MAP_EXPORT_FIELDS.has("allowBuilds")).toBe(false);
 		expect(MAP_EXPORT_FIELDS.has("overrides")).toBe(false);
+		// catalog is desugared into catalogs.default and merges by name in the overlay
+		expect(MAP_EXPORT_FIELDS.has("catalog")).toBe(false);
 	});
 });
 
@@ -185,35 +186,53 @@ describe("applyLocalDirective map default (mapChildWins)", () => {
 	const file = { b: "^2", shared: "^9" };
 
 	it("keeps a file-only key and lets the managed value win on a shared key", () => {
-		expect(applyLocalDirective(managed, undefined, file, "catalog")).toEqual({ a: "^1", b: "^2", shared: "^1" });
+		expect(applyLocalDirective(managed, undefined, file, "allowedDeprecatedVersions")).toEqual({
+			a: "^1",
+			b: "^2",
+			shared: "^1",
+		});
 	});
 
 	it("keeps a file-only map field the plugin does not manage", () => {
-		expect(applyLocalDirective(undefined, undefined, file, "catalog")).toEqual(file);
+		expect(applyLocalDirective(undefined, undefined, file, "allowedDeprecatedVersions")).toEqual(file);
 	});
 
 	it("rewrite gives back the managed value", () => {
-		expect(applyLocalDirective(managed, { strategy: "rewrite" }, file, "catalog")).toEqual(managed);
+		expect(applyLocalDirective(managed, { strategy: "rewrite" }, file, "allowedDeprecatedVersions")).toEqual(managed);
 	});
 
 	it("difference removes the named keys from managed and file, by key list or by map", () => {
-		expect(applyLocalDirective(managed, { strategy: "difference", value: ["shared", "b"] }, file, "catalog")).toEqual({
+		expect(
+			applyLocalDirective(
+				managed,
+				{ strategy: "difference", value: ["shared", "b"] },
+				file,
+				"allowedDeprecatedVersions",
+			),
+		).toEqual({
 			a: "^1",
 		});
-		expect(applyLocalDirective(managed, { strategy: "difference", value: { shared: "x" } }, file, "catalog")).toEqual({
+		expect(
+			applyLocalDirective(
+				managed,
+				{ strategy: "difference", value: { shared: "x" } },
+				file,
+				"allowedDeprecatedVersions",
+			),
+		).toEqual({
 			a: "^1",
 			b: "^2",
 		});
 	});
 
 	it("difference on a map field with neither a managed nor a file value leaves the field absent", () => {
-		expect(applyLocalDirective(undefined, { strategy: "difference", value: ["a"] }, undefined, "catalog")).toBe(
-			undefined,
-		);
+		expect(
+			applyLocalDirective(undefined, { strategy: "difference", value: ["a"] }, undefined, "allowedDeprecatedVersions"),
+		).toBe(undefined);
 	});
 
 	it("a bare value overwrites managed, then keeps the file-only keys under it", () => {
-		expect(applyLocalDirective(managed, { c: "^3", shared: "^5" }, file, "catalog")).toEqual({
+		expect(applyLocalDirective(managed, { c: "^3", shared: "^5" }, file, "allowedDeprecatedVersions")).toEqual({
 			b: "^2",
 			c: "^3",
 			shared: "^5",
@@ -221,7 +240,9 @@ describe("applyLocalDirective map default (mapChildWins)", () => {
 	});
 
 	it("a union directive merges into managed, then keeps the file-only keys under it", () => {
-		expect(applyLocalDirective(managed, { strategy: "union", value: { c: "^3" } }, file, "catalog")).toEqual({
+		expect(
+			applyLocalDirective(managed, { strategy: "union", value: { c: "^3" } }, file, "allowedDeprecatedVersions"),
+		).toEqual({
 			a: "^1",
 			b: "^2",
 			c: "^3",
@@ -230,7 +251,7 @@ describe("applyLocalDirective map default (mapChildWins)", () => {
 	});
 
 	it("leaves the managed value untouched when the file has no entry", () => {
-		expect(applyLocalDirective(managed, undefined, undefined, "catalog")).toEqual(managed);
+		expect(applyLocalDirective(managed, undefined, undefined, "allowedDeprecatedVersions")).toEqual(managed);
 	});
 });
 
@@ -272,7 +293,7 @@ describe("applyLocalDirective map default (sectionMerge)", () => {
 describe("export map merge reuses the runtime strategy with the managed value on top", () => {
 	// one field of each strategy kind, and a second mapChildWins and sectionMerge field
 	const cases: ReadonlyArray<readonly [string, unknown, unknown]> = [
-		["catalog", { a: "^1", shared: "^1" }, { b: "^2", shared: "^9" }],
+		["allowedDeprecatedVersions", { a: "^1", shared: "^1" }, { b: "^2", shared: "^9" }],
 		["packageExtensions", { foo: { dependencies: { x: "1" } } }, { bar: { peerDependencies: { y: "2" } } }],
 		["audit", { ignore: ["GHSA-a"], level: "high" }, { ignore: ["GHSA-b"], level: "low" }],
 		["update", { ignoreDependencies: ["a"] }, { ignoreDependencies: ["b"], extra: 1 }],

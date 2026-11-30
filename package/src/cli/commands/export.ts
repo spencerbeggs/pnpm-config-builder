@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, relative } from "node:path";
 import type { BlockOf, Document } from "@effected/cli-kit";
-import { CliDoc, CliMessage } from "@effected/cli-kit";
+import { CliDoc, CliMessage, Fmt } from "@effected/cli-kit";
 import { AtomicFile } from "@effected/files";
 import { PnpmWorkspaceFile } from "@effected/pnpm";
 import type { FileSystem, Path } from "effect";
@@ -23,6 +23,7 @@ import { loadConfigAndWorkspace } from "../load-config.js";
 import { legend } from "../render/legend.js";
 import { printView } from "../render/print.js";
 import { failureDoc } from "../render/report.js";
+import { respellForFile } from "../respell.js";
 import { findConfigFiles, pickConfigCandidate } from "../select-file.js";
 import { overlayWorkspace } from "../workspace-overlay.js";
 
@@ -75,7 +76,12 @@ export function runExport(opts: {
 		}
 
 		const rootName = resolveRootName({ dir: dirname(path) });
-		const effective = effectiveManaged(managed, localCfg, parsed, manifest, rootName);
+		// The desugar of `local` and the file throws on a second-form conflict
+		// (e.g. `catalog` beside `catalogs.default`); report it, never a defect.
+		const effective = yield* Effect.try({
+			try: () => effectiveManaged(managed, localCfg, parsed, manifest, rootName),
+			catch: (e) => new ExportError({ message: Fmt.errorText(e) }),
+		});
 		// patchedDependencies is special-cased on export. This plugin's patches —
 		// the hand-authored explicit map as-is, or the discovered owned patches
 		// rewritten to LOCAL on-disk paths — are merged OVER the existing workspace
@@ -104,7 +110,9 @@ export function runExport(opts: {
 			root: dirname(path),
 			exists: existsSync,
 		});
-		const merged = overlayWorkspace(effective, parsed);
+		// The default catalog and the nested forms go back in the file's own spelling.
+		const { effective: spelled, parsed: fileBase } = respellForFile(effective, parsed);
+		const merged = overlayWorkspace(spelled, fileBase);
 		// Edits over the existing source, not a re-render: unchanged lines keep
 		// their bytes and new ones take the file's own style (#280).
 		const rendered = yield* Effect.fromResult(file.writeResult(merged)).pipe(

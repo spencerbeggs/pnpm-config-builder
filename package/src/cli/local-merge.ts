@@ -30,11 +30,13 @@ const MAP_STRATEGIES: Readonly<Record<string, Strategy>> = { mapChildWins, secti
  * round: the file is the base and the managed value is laid on top, so a
  * managed change to a key the file holds is exported (install, where the
  * consumer's value wins, freezes such a key after the first export).
+ * `catalog` is left out: it is desugared into `catalogs.default` before the
+ * merge and merges by name in the catalogs overlay, like any named catalog.
  */
 const MAP_EXPORT_STRATEGIES: ReadonlyMap<string, Strategy> = new Map(
 	Object.entries(FIELD_REGISTRY).flatMap(([name, p]) => {
 		const strategy = MAP_STRATEGIES[p.strategy];
-		return strategy === undefined ? [] : [[name, strategy] as const];
+		return strategy === undefined || name === "catalog" ? [] : [[name, strategy] as const];
 	}),
 );
 

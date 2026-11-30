@@ -349,3 +349,72 @@ export const plugin = PnpmConfigPlugin({
 		}).pipe(provideNodeFs),
 	);
 });
+
+describe("runExport default catalog spelling", () => {
+	const DEFAULT_CONFIG = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { default: { packages: { typescript: "^5.9.0" } }, silk: { packages: { tsdown: "^1.0.0" } } },
+ catalogMode: "strict",
+});
+`;
+	const exportOver = (workspace: string) =>
+		Effect.gen(function* () {
+			const dir = mkdtempSync(join(tmpdir(), "rpc-default-"));
+			const configFile = join(dir, "savvy.build.ts");
+			writeFileSync(configFile, DEFAULT_CONFIG, "utf8");
+			const workspacePath = join(dir, "pnpm-workspace.yaml");
+			writeFileSync(workspacePath, workspace, "utf8");
+			yield* runExport({ configFile, workspacePath, preview: false });
+			return parseWorkspace(readFileSync(workspacePath, "utf8"));
+		});
+	const defaultOf = (out: Record<string, unknown>) => (out.catalogs as Record<string, unknown> | undefined)?.default;
+
+	it.effect("keeps a flat catalog file flat", () =>
+		Effect.gen(function* () {
+			const out = yield* exportOver('packages:\n  - pkg/*\ncatalog:\n  typescript: "^5.0.0"\n');
+			expect(out.catalog).toEqual({ typescript: "^5.9.0" });
+			expect(defaultOf(out)).toBeUndefined();
+			expect(out.catalogMode).toBe("strict");
+			expect((out.catalogs as Record<string, unknown>).silk).toEqual({ tsdown: "^1.0.0" });
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("keeps a nested catalog file nested", () =>
+		Effect.gen(function* () {
+			const out = yield* exportOver(
+				'packages:\n  - pkg/*\ncatalog:\n  mode: prefer\n  entries:\n    typescript: "^5.0.0"\n',
+			);
+			expect(out.catalog).toEqual({ mode: "strict", entries: { typescript: "^5.9.0" } });
+			expect(defaultOf(out)).toBeUndefined();
+			expect("catalogMode" in out).toBe(false);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("keeps a catalogs.default file under catalogs.default", () =>
+		Effect.gen(function* () {
+			const out = yield* exportOver('packages:\n  - pkg/*\ncatalogs:\n  default:\n    typescript: "^5.0.0"\n');
+			expect(defaultOf(out)).toEqual({ typescript: "^5.9.0" });
+			expect("catalog" in out).toBe(false);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("writes nested overrides back nested, keeping file: rules", () =>
+		Effect.gen(function* () {
+			const out = yield* exportOver(
+				'packages:\n  - pkg/*\noverrides:\n  unused: ignore\n  rules:\n    foo: "file:./foo"\n',
+			);
+			expect(out.overrides).toEqual({ unused: "ignore", rules: { foo: "file:./foo" } });
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("fails typed on a file that sets catalog and catalogs.default", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				exportOver('packages:\n  - pkg/*\ncatalog:\n  a: "1"\ncatalogs:\n  default:\n    a: "2"\n'),
+			);
+			expect(error._tag).toBe("ExportError");
+			expect(error.message).toMatch(/^pnpm-workspace\.yaml: catalog and catalogs\.default/);
+		}).pipe(provideNodeFs),
+	);
+});
