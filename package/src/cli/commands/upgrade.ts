@@ -230,18 +230,22 @@ export function unknownCatalogMessage(catalog: string, declared: readonly string
  *
  * @internal
  */
-export function unknownFamilyMessage(
-	unknown: readonly string[],
-	declared: readonly string[],
-	unread: readonly string[] = [],
-): string {
+export function unknownFamilyMessage(unknown: readonly string[], declared: readonly string[]): string {
 	const names = unknown.map((n) => `"${n}"`).join(", ");
-	const known = declared.length === 0 ? [] : [`declared: ${declared.join(", ")}`];
-	if (unread.length > 0) {
-		const where = unread.map((c) => `"${c}"`).join(", ");
-		return `No family named ${names} could be found: could not read families statically in catalog ${where}; write them as a literal list${known.length > 0 ? ` (${known[0]})` : ""}`;
-	}
-	return `No family named ${names} in the config (${known[0] ?? "it declares no families"})`;
+	const list = declared.length === 0 ? "it declares no families" : `declared: ${declared.join(", ")}`;
+	return `No family named ${names} in the config (${list})`;
+}
+
+/**
+ * The message for `--family` over a config whose `families` could not be
+ * read statically in some catalog: which members a name covers, or whether
+ * it exists at all, is unknown there, so no `--family` is applied.
+ *
+ * @internal
+ */
+export function unreadFamiliesMessage(unread: readonly string[]): string {
+	const where = unread.map((c) => `"${c}"`).join(", ");
+	return `Cannot apply --family: could not read families statically in catalog ${where}; write each family, its members and its exclude as literal lists`;
 }
 
 /** Which entries a run owns: npm entries for `upgrade`, workspace entries for `sync`. @internal */
@@ -1080,7 +1084,8 @@ function resolveForWalk(
 
 /**
  * Fail with a usage error (exit 64) when `--family` names a family the config
- * does not declare, listing the declared names. A config that cannot be found
+ * does not declare, listing the declared names, or when any catalog's
+ * `families` could not be read statically. A config that cannot be found
  * or read is left to the run itself, whose report (a JSON document under
  * `--format json`) covers it.
  */
@@ -1095,10 +1100,14 @@ function validateFamilies(
 		Effect.flatMap((read) => {
 			if (Option.isNone(read)) return Effect.void;
 			const { families: declared, unreadFamilies } = read.value;
+			// A half-read list is never trusted: fail before naming any family.
+			if (unreadFamilies.length > 0) {
+				return Effect.fail(new UpgradeUsageError({ message: unreadFamiliesMessage(unreadFamilies) }));
+			}
 			const unknown = names.filter((n) => !declared.includes(n));
 			return unknown.length === 0
 				? Effect.void
-				: Effect.fail(new UpgradeUsageError({ message: unknownFamilyMessage(unknown, declared, unreadFamilies) }));
+				: Effect.fail(new UpgradeUsageError({ message: unknownFamilyMessage(unknown, declared) }));
 		}),
 	);
 }

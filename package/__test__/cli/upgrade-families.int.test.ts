@@ -280,4 +280,28 @@ export const plugin = PnpmConfigPlugin({
 			expect(message).not.toContain("declares no families");
 		}),
 	);
+
+	it.effect("treats a partly literal members list as unreadable", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+const OTHERS = ["@effect/sql"];
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: { effect: "4.1.7", "@effect/sql": "4.1.7" },
+   families: [{ name: "effect", members: ["effect", ...OTHERS] }],
+  },
+ },
+});
+`);
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--yes", "--family", "effect", file]);
+			const failure = failureOf(exit);
+			expect(failure).toBeInstanceOf(UpgradeUsageError);
+			const message = (failure as UpgradeUsageError).message;
+			expect(message).toContain("could not read families statically");
+			expect(message).toContain('"fx"');
+		}),
+	);
 });

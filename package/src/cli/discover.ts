@@ -14,12 +14,17 @@ import type { CatalogEntry } from "./types.js";
  */
 export class DiscoverError extends Data.TaggedError("DiscoverError")<{ readonly message: string }> {}
 
-/** The string literals of an array literal; any other element is left out. */
-function stringList(node: Node | undefined): string[] {
-	if (node?.type !== "ArrayExpression") return [];
-	return ((node.elements as (Node | null)[]) ?? []).flatMap((el) =>
-		el?.type === "Literal" && typeof el.value === "string" ? [el.value] : [],
-	);
+/**
+ * The string literals of an array literal. `complete` is false when the list
+ * is not an array literal or holds anything else (a spread, an identifier, a
+ * call), since the names behind it cannot be known statically.
+ */
+function stringList(node: Node | undefined): { values: string[]; complete: boolean } {
+	if (node === undefined) return { values: [], complete: true };
+	if (node.type !== "ArrayExpression") return { values: [], complete: false };
+	const elements = (node.elements as (Node | null)[]) ?? [];
+	const values = elements.flatMap((el) => (el?.type === "Literal" && typeof el.value === "string" ? [el.value] : []));
+	return { values, complete: values.length === elements.length };
 }
 
 /**
@@ -43,7 +48,12 @@ function readFamilies(decl: Node): {
 			complete = false;
 			return [];
 		}
-		return [{ name: name.value, members: stringList(prop(el, "members")), exclude: stringList(prop(el, "exclude")) }];
+		// A half-read list is never complete: the names behind a spread may be
+		// members (or exclusions) the static reading cannot see.
+		const members = stringList(prop(el, "members"));
+		const exclude = stringList(prop(el, "exclude"));
+		if (!members.complete || !exclude.complete) complete = false;
+		return [{ name: name.value, members: members.values, exclude: exclude.values }];
 	});
 	return { families, complete };
 }
@@ -70,7 +80,8 @@ function operatorOf(range: string): "^" | "~" | "" {
  * catalog's package names by `familyMembership`; `families` names every
  * family so read, in source order, so `--family` can tell a typo, and
  * `unreadFamilies` names each catalog whose `families` could not be read
- * statically (a const reference, a spread, a computed name).
+ * statically: a non-literal `families`, family or name, or a `members` or
+ * `exclude` list with any non-literal element.
  * `catalogs` names every declared catalog in source order, including one
  * that yields no entries, so `--catalog` can tell an empty catalog from a
  * typo. `skippedRefs` carries the same skips as `{ catalog, pkg }` pairs, so
