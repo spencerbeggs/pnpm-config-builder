@@ -145,6 +145,36 @@ describe("checkMembership", () => {
 		),
 	);
 
+	it.effect("reports an in-scope publishable member catalogued as an npm entry", () =>
+		run(
+			Effect.gen(function* () {
+				const result = yield* checkMembership(
+					configWith('"@x/a": "^1.0.0", "@x/b": { dependency: "^1.0.0", source: "npm" }, "left-pad": "^1.0.0"'),
+					ROOT,
+					sync(),
+				);
+				expect(result.missing).toEqual([]);
+				expect(result.notWorkspace).toEqual(["@x/a", "@x/b"]);
+			}),
+		),
+	);
+
+	it.effect("passes a member catalogued with source workspace", () =>
+		run(
+			Effect.gen(function* () {
+				const result = yield* checkMembership(
+					configWith(
+						'"@x/a": { dependency: "^1.0.0", source: "workspace" }, "@x/b": { dependency: "^1.0.0", source: "workspace" }',
+					),
+					ROOT,
+					sync(),
+				);
+				expect(result.missing).toEqual([]);
+				expect(result.notWorkspace).toEqual([]);
+			}),
+		),
+	);
+
 	it.effect("fails SyncWorkspaceError when nothing is publishable but the catalog names scope packages", () =>
 		run(
 			Effect.gen(function* () {
@@ -219,9 +249,9 @@ describe("checkSyncMembership", () => {
 });
 
 describe("pairsMembershipMessage", () => {
-	const gap = (catalog: string, missing: readonly string[]) => ({
+	const gap = (catalog: string, missing: readonly string[], notWorkspace: readonly string[] = []) => ({
 		catalog,
-		result: { missing, publishable: missing, catalogued: [] },
+		result: { missing, notWorkspace, publishable: [...missing, ...notWorkspace], catalogued: notWorkspace },
 	});
 
 	it("names each missing package, the config and the workspace source instruction", () => {
@@ -241,6 +271,15 @@ describe("pairsMembershipMessage", () => {
 			'Publishable packages missing from catalog "z" in /repo/c.ts:',
 			"  - @z/e",
 			'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.',
+		]);
+	});
+
+	it("names a member catalogued without source workspace, with its catalog, and tells the author to set it", () => {
+		const message = pairsMembershipMessage([gap("x", [], ["@x/a"])], "/repo/c.ts", false);
+		expect(message.split("\n")).toEqual([
+			'Publishable packages catalog "x" names without `source: "workspace"` in /repo/c.ts:',
+			"  - @x/a",
+			'Set `source: "workspace"` on each of these entries: only sync moves a member, and sync moves only workspace entries.',
 		]);
 	});
 });

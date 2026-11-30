@@ -33,6 +33,13 @@ export class SyncWorkspaceError extends Data.TaggedError("SyncWorkspaceError")<{
 export interface MembershipResult {
 	/** Publishable members the catalog does not name. */
 	readonly missing: readonly string[];
+	/**
+	 * Publishable members the catalog names with a source other than
+	 * `"workspace"`, sorted. Sync moves only workspace entries and `upgrade`
+	 * reads such an entry from npm, so nothing would ever move it to the
+	 * member's next release.
+	 */
+	readonly notWorkspace: readonly string[];
 	/** Every publishable member, sorted. */
 	readonly publishable: readonly string[];
 	/** The packages the sync catalog names, in source order. */
@@ -148,8 +155,10 @@ function compareMembership(configFile: string, pair: SyncPair, publishable: read
 			});
 		}
 		const named = new Set(catalogued);
+		const workspace = new Set(entries.filter((entry) => entry.source === "workspace").map((entry) => entry.pkg));
 		const result: MembershipResult = {
 			missing: publishable.filter((name) => !named.has(name)),
+			notWorkspace: publishable.filter((name) => named.has(name) && !workspace.has(name)),
 			publishable,
 			catalogued,
 		};
@@ -225,19 +234,70 @@ export const MEMBERSHIP_REMEDY =
 	'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.';
 
 /**
- * The failure text for publishable packages a sync catalog does not name, for
- * the pairs whose catalog misses one:
- * a block per pair, each naming its catalog when `named` (the sync owns more
- * than one), then the remedy once.
+ * What to do about a member catalogued without `source: "workspace"`: the
+ * last line of {@link pairsMembershipMessage} when any pair has one.
+ *
+ * @internal
+ */
+export const NOT_WORKSPACE_REMEDY =
+	'Set `source: "workspace"` on each of these entries: only sync moves a member, and sync moves only workspace entries.';
+
+/**
+ * The `--check` / `--local` row for a member catalogued without
+ * `source: "workspace"`, beside the bare `  - <name>` row of a missing one.
+ *
+ * @internal
+ */
+export const notWorkspaceRow = (name: string): string => `  - ${name} (set source: "workspace")`;
+
+/**
+ * The failure text for the pairs with a membership gap: per pair, a block of
+ * the publishable packages its catalog does not name, and a block of those it
+ * names without `source: "workspace"`, each naming its catalog when `named`
+ * (the sync owns more than one) — the second always names it — then each
+ * remedy once.
  *
  * @internal
  */
 export function pairsMembershipMessage(gaps: readonly PairMembership[], configFile: string, named: boolean): string {
 	return [
 		...gaps.flatMap((gap) => [
-			`Publishable packages missing from ${named ? `catalog "${gap.catalog}"` : "the catalog"} in ${configFile}:`,
-			...gap.result.missing.map((name) => `  - ${name}`),
+			...(gap.result.missing.length === 0
+				? []
+				: [
+						`Publishable packages missing from ${named ? `catalog "${gap.catalog}"` : "the catalog"} in ${configFile}:`,
+						...gap.result.missing.map((name) => `  - ${name}`),
+					]),
+			...(gap.result.notWorkspace.length === 0
+				? []
+				: [
+						`Publishable packages catalog "${gap.catalog}" names without \`source: "workspace"\` in ${configFile}:`,
+						...gap.result.notWorkspace.map((name) => `  - ${name}`),
+					]),
 		]),
-		MEMBERSHIP_REMEDY,
+		...membershipRemedies(gaps.map((gap) => gap.result)),
 	].join("\n");
 }
+
+/**
+ * The remedies for the gaps in `results`, each once: {@link MEMBERSHIP_REMEDY}
+ * for a missing member, {@link NOT_WORKSPACE_REMEDY} for one catalogued
+ * without `source: "workspace"`.
+ *
+ * @internal
+ */
+export function membershipRemedies(results: readonly MembershipResult[]): readonly string[] {
+	return [
+		...(results.some((result) => result.missing.length > 0) ? [MEMBERSHIP_REMEDY] : []),
+		...(results.some((result) => result.notWorkspace.length > 0) ? [NOT_WORKSPACE_REMEDY] : []),
+	];
+}
+
+/**
+ * Whether a pair's membership has any gap: a member its catalog does not
+ * name, or one it names without `source: "workspace"`.
+ *
+ * @internal
+ */
+export const hasMembershipGap = (result: MembershipResult): boolean =>
+	result.missing.length > 0 || result.notWorkspace.length > 0;

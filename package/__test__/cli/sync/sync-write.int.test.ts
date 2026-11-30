@@ -50,6 +50,24 @@ describe("sync (write mode)", () => {
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("refuses a member catalogued as an npm entry before any file changes, naming it and its catalog", () =>
+		Effect.gen(function* () {
+			const root = scratch(
+				configSource({ bFromRegistry: true, sync: 'sync: { catalog: "x", members: { scope: "@x/*" } },\n' }),
+			);
+			const before = read(root, CONFIG_PATH);
+			const error = yield* Effect.flip(sync(root));
+			expect(error).toBeInstanceOf(MembershipError);
+			expect(error._tag === "MembershipError" && error.notWorkspace).toEqual(["@x/b"]);
+			expect(error.message).toContain('catalog "x" names without `source: "workspace"`');
+			expect(error.message).toContain("  - @x/b");
+			expect(error.message).toContain('Set `source: "workspace"`');
+			expect(exitCodeOf(error)).toBe(1);
+			expect(read(root, CONFIG_PATH)).toBe(before);
+			expect(existsSync(join(root, CHANGESET))).toBe(false);
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("moves the catalog, repairs a ripple, and writes the running list and commit message", () =>
 		Effect.gen(function* () {
 			const root = scratch(configSource());

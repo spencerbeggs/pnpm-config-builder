@@ -32,7 +32,11 @@ export interface SyncConfigOptions {
 	readonly withB?: boolean;
 	/** `@x/b`'s range and peer literal. */
 	readonly bRange?: string;
-	/** Resolve `@x/b` from the registry instead of the workspace. */
+	/**
+	 * Catalogue `@x/b` as an npm entry instead of a workspace one. The default
+	 * sync block then excludes it from the members: a publishable member
+	 * catalogued from npm is a membership finding.
+	 */
 	readonly bFromRegistry?: boolean;
 }
 
@@ -45,7 +49,8 @@ export function configSource(opts: SyncConfigOptions = {}): string {
 	const sync =
 		opts.sync === null
 			? ""
-			: (opts.sync ?? `sync: { catalog: "x", members: { scope: "@x/*" }, floors: ${opts.floors ?? false} },\n`);
+			: (opts.sync ??
+				`sync: { catalog: "x", members: { scope: "@x/*"${opts.bFromRegistry ? ', exclude: ["@x/b"]' : ""} }, floors: ${opts.floors ?? false} },\n`);
 	const b =
 		opts.withB === false
 			? ""

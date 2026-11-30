@@ -17,8 +17,10 @@ import { applyFloorEdits, describeFloorEdits, planFloorEdits } from "../sync/flo
 import { LocalGateError, exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
 import type { MembershipResult, PairMembership, SyncWorkspaceError } from "../sync/membership.js";
 import {
-	MEMBERSHIP_REMEDY,
 	checkSyncMembership,
+	hasMembershipGap,
+	membershipRemedies,
+	notWorkspaceRow,
 	pairsMembershipMessage,
 	pluginManifest,
 	pluginPackageName,
@@ -56,7 +58,8 @@ export class SyncUsageError extends Data.TaggedError("SyncUsageError")<{ readonl
 }
 
 /**
- * Publishable workspace packages the sync catalog does not name. Raised before
+ * Publishable workspace packages the sync catalog does not name, or names
+ * without `source: "workspace"`, so sync would never move them. Raised before
  * any write: a sync that upgraded versions while a member was missing would
  * report "synced" for a catalog that is still incomplete. A finding, exit 1.
  *
@@ -65,6 +68,8 @@ export class SyncUsageError extends Data.TaggedError("SyncUsageError")<{ readonl
 export class MembershipError extends Data.TaggedError("MembershipError")<{
 	readonly message: string;
 	readonly missing: readonly string[];
+	/** Publishable members a catalog names without `source: "workspace"`. */
+	readonly notWorkspace: readonly string[];
 }> {
 	/** The failure report: the `pairsMembershipMessage` text. */
 	[CliDoc](): Document {
@@ -121,6 +126,7 @@ function workspaceEntries(entries: readonly CatalogEntry[]): CatalogEntry[] {
 function mergeMembership(pairs: readonly PairMembership[]): MembershipResult {
 	return {
 		missing: pairs.flatMap((p) => p.result.missing),
+		notWorkspace: pairs.flatMap((p) => p.result.notWorkspace),
 		publishable: pairs.flatMap((p) => p.result.publishable),
 		catalogued: pairs.flatMap((p) => p.result.catalogued),
 	};
@@ -221,11 +227,12 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	// 1. Membership, per pair.
 	const pairs = yield* checkSyncMembership(file, rootDir, sync);
 	const membership = mergeMembership(pairs);
-	if (membership.missing.length > 0) {
-		const gaps = pairs.filter((pair) => pair.result.missing.length > 0);
+	if (hasMembershipGap(membership)) {
+		const gaps = pairs.filter((pair) => hasMembershipGap(pair.result));
 		return yield* new MembershipError({
 			message: pairsMembershipMessage(gaps, file, sync.pairs.length > 1),
 			missing: membership.missing,
+			notWorkspace: membership.notWorkspace,
 		});
 	}
 	const pluginName = yield* pluginPackageName(file);
@@ -445,7 +452,7 @@ function versionsSections(
 	).pipe(Effect.map((pairs) => ({ sections: pairs.map((p) => p.section), changed: pairs.flatMap((p) => p.changed) })));
 }
 
-/** Membership, per pair: publishable workspace members the pair's catalog does not name. */
+/** Membership, per pair: publishable workspace members the pair's catalog does not name, or names without `source: "workspace"`. */
 function membershipSections(configFile: string, rootDir: string, sync: ResolvedSync) {
 	return evaluatePerCatalog(
 		"membership",
@@ -454,8 +461,8 @@ function membershipSections(configFile: string, rootDir: string, sync: ResolvedS
 				pairs.map((pair) =>
 					findings(
 						"membership",
-						pair.result.missing.map((name) => `  - ${name}`),
-						MEMBERSHIP_REMEDY,
+						[...pair.result.missing.map((name) => `  - ${name}`), ...pair.result.notWorkspace.map(notWorkspaceRow)],
+						membershipRemedies([pair.result]).join(" "),
 						pair.catalog,
 					),
 				),
