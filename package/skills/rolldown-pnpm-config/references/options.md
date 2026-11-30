@@ -40,6 +40,45 @@ unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
 `:peers` and `:exact` twins are never declarations: neither directive nor
 `upgrade` accepts them as a catalog name.
 
+### `overrides` and `catalog`: two forms each
+
+pnpm 12 accepts a flat form and a nested form of both settings, and so does
+the plugin. The flat form is a map of package to value. The nested form is an
+object with `rules` (overrides) or `entries` (catalog) beside the sub-keys. An
+object with neither `rules` nor `entries` is a flat map, so a package named
+`unused` is a package.
+
+```ts
+overrides: { rules: { "left-pad": "1.3.0" }, unused: "ignore" },
+catalog: { entries: { effect: "^4.0.0" }, mode: "strict", unused: "prune" },
+```
+
+`freeze` desugars the nested form at build time into pnpm's hook-time shape, so
+`base` always holds flat `overrides` and never a `catalog` key:
+
+| Sub-key | Setting it becomes |
+| --- | --- |
+| `overrides.rules` | `overrides` |
+| `overrides.unused` `warn` / `ignore` | `warnUnusedOverrides` `true` / `false` |
+| `catalog.entries` | `catalogs.default` |
+| `catalog.mode` | `catalogMode` |
+| `catalog.defaultSaveTarget` | `saveCatalogName` |
+| `catalog.unused` `prune` / `ignore` | `catalogPrune` `true` / `false` |
+
+`catalog` is a full catalog, not a shorthand: the default catalog ships as
+`catalogs.default`, with `:exact` and `:peers` variants, `overridesFromCatalogs`
+pinning (`catalog: "default"`), divergence warnings and `upgrade` discovery.
+`local.catalog` replaces the managed default catalog by name, like
+`local.catalogs.<name>`. An empty catalog (`entries: {}`) ships no
+`catalogs.default`.
+
+These fail the build with a `ConfigError` naming both keys: a sub-key together
+with its twin setting (`overrides.unused` and `warnUnusedOverrides`);
+`catalog` together with `catalogs.default`; a `value`, `enforcement` or
+`excludeByRepo` wrapper on `catalog`; a foreign key beside `rules` or
+`entries`; a non-object `rules` or `entries`; an `unused` outside its two
+values. `local` goes through the same checks.
+
 ### `sync`
 
 Unknown keys are rejected, and `sync` with no block is a usage error (exit 64)
@@ -155,7 +194,8 @@ A directive is recognized only when its keys are a non-empty subset of
 | Setting | Extra shape |
 | --- | --- |
 | `publicHoistPattern` | Wrapped form adds `excludeByRepo: { [consumingRepoName]: patterns[] }`. The key is the consuming repo's root `package.json` name; its patterns are dropped from the merged list in that repo only |
-| `overrides` | A plain `Record<string, string>`. Fed by `overridesFromCatalogs`; setting only the directive still creates `overrides` |
+| `overrides` | A flat `Record<string, string>` or `{ rules, unused }` (see "`overrides` and `catalog`: two forms each"). Fed by `overridesFromCatalogs`; setting only the directive still creates `overrides` |
+| `catalog` | A flat map or `{ entries, mode, defaultSaveTarget, unused }`, folded into `catalogs.default` at build time; never in the shipped payload |
 | `peerDependencyRules` | Adds `allowedVersionsFromCatalogs` beside `allowedVersions`, `ignoreMissing`, `allowAny` (see below) |
 | `patchedDependencies` | Also accepts `{ strategy: "rewrite" }`, the default when `public/patches/` has files: discovers patches and rewrites their paths to `node_modules/.pnpm-config/<name>/` |
 | `audit`, `update` | Sections. List keys union with the consumer's; other keys are the consumer's when set |

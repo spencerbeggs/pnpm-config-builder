@@ -16,6 +16,9 @@ plugin's config in place (`upgrade`, `sync`), writes the repository's own
 
 - Keep the `catalogs` literal inline in the `PnpmConfigPlugin({...})` call.
   The CLI reads and rewrites it statically; never hoist, spread or compute it.
+- The default catalog is `catalogs.default` or the nested/flat `catalog`
+  setting, never both; `overrides` also has a nested `{ rules, unused }` form.
+  See [references/options.md](references/options.md).
 - Dependencies use `catalog:<name>`; peers use `catalog:<name>:peers`.
 - Never run `pnpm:up` or `pnpm:export` (or `upgrade` / `export` without
   `--dry-run`). They are the user's; tell the user which to run.

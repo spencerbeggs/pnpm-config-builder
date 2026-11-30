@@ -1,13 +1,13 @@
 ---
 type: Interface
 title: Managed pnpm fields
-description: The 110 pnpm settings fields this library manages, grouped by category, plus the keys deliberately excluded from coverage.
+description: The 113 pnpm settings fields this library manages, grouped by category, plus the keys deliberately excluded from coverage.
 resource: ../../package/src/registry.ts
 x-okfit-kind: config
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T06:15:14Z
+  at: 2026-11-30T20:23:27Z
 sources:
   - id: descriptors
     resource: ../../package/src/registry.ts
@@ -17,18 +17,18 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: c08a86d6b3fae702
+    body: bdc80dc1a5e67605
 ---
 
 # Managed pnpm fields
 
 ## What a consumer gets
 
-A plugin author declaring any of these 110 fields on `PnpmConfigPlugin({...})`
+A plugin author declaring any of these 113 fields on `PnpmConfigPlugin({...})`
 gets it validated, merged with the consuming repo's local config by a named
 strategy, and enforced at the level shown, at install time. This is the
 coverage promise; the enumeration below is the point of this document, and
-is grounded directly in the policy table `FIELD_REGISTRY` in `package/src/registry.ts`, one row per entry; each field's kind (and its schema) is the pnpm 12 settings catalog's, from `@effected/pnpm/settings`.[^settings-catalog] The per-heading counts sum to 24+17+12+18+4+10+14+11 = 110.[^descriptors]
+is grounded directly in the policy table `FIELD_REGISTRY` in `package/src/registry.ts`, one row per entry; each field's kind (and its schema) is the pnpm 12 settings catalog's, from `@effected/pnpm/settings`.[^settings-catalog] The per-heading counts sum to 24+17+12+18+4+13+14+11 = 113.[^descriptors]
 
 For what a pnpm setting means, see [pnpm settings](../references/pnpm-settings.md).
 Every field here is one pnpm 12 reads; settings no pnpm reads, pnpm 11's `confirmModulesPurge`, and the five build settings pnpm 12 accepts but never applies are not offered, and a config naming one fails the build. A pnpm 12 setting not listed here fails the build too (`is a pnpm 12 setting this plugin does not manage`) rather than shipping nowhere.
@@ -69,6 +69,27 @@ into version-qualified `allowedVersions` rules and strips before schema
 validation, baking the result into `base`. This is layered on top of the
 field by `package/src/plugin/allowed-versions.ts`; the policy row
 above is unchanged.[^descriptors]
+
+`overrides` and `catalog` each take a second, nested form that `freeze`
+desugars at build time into the shape pnpm's hook receives (see
+[kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md)):
+
+| sub-key | setting it becomes |
+| --- | --- |
+| `overrides.rules` | `overrides` |
+| `overrides.unused` (`warn` / `ignore`) | `warnUnusedOverrides` (`true` / `false`) |
+| `catalog.entries` | `catalogs.default` |
+| `catalog.mode` | `catalogMode` |
+| `catalog.defaultSaveTarget` | `saveCatalogName` |
+| `catalog.unused` (`prune` / `ignore`) | `catalogPrune` (`true` / `false`) |
+
+`catalog` is a full default catalog: it is folded into `catalogs.default`
+before `normalizeCatalogs`, so the `:exact` and `:peers` variants,
+`overridesFromCatalogs` pinning and `upgrade` discovery apply to it, and the
+shipped payload never contains a `catalog` key. Its `catalog` row above is a
+policy row the nested and flat forms both pass through, not a key that
+reaches pnpm. The twin settings are managed in their own right, and a
+sub-key together with its twin fails the build.
 
 `overrides` has the same kind of companion in the top-level
 `overridesFromCatalogs` directive — a `{ catalog, include?, exclude?, scope? }` (or
@@ -161,11 +182,14 @@ read by the patch code.[^descriptors]
 | `nodeVersion` | string | `scalar` | absent |
 | `nodeDownloadMirrors` | stringRecord | `mapChildWins` | absent |
 
-## Workspace — 10 fields
+## Workspace — 13 fields
 
 | key | kind | strategy | enforcement |
 | --- | --- | --- | --- |
 | `catalogMode` | enum | `scalar` | absent |
+| `catalogPrune` | boolean | `scalar` | absent |
+| `saveCatalogName` | string | `scalar` | absent |
+| `warnUnusedOverrides` | boolean | `scalar` | absent |
 | `cleanupUnusedCatalogs` | boolean | `scalar` | absent |
 | `linkWorkspacePackages` | union | `scalar` | absent |
 | `preferWorkspacePackages` | boolean | `scalar` | absent |

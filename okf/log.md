@@ -1,5 +1,15 @@
 # Log
 
+## 2026-11-30
+
+* Updated Managed pnpm fields
+* Updated Plugin engine
+* Updated PnpmConfigPlugin authoring surface
+* Updated Settings policy table
+* Added The kit's settings catalog decides what the plugin supports
+* Updated export and preview commands
+* Updated { base, manifest, name } contract
+
 ## 2026-11-29
 
 * Updated Build the package

@@ -12,6 +12,15 @@ call. `upgrade` and `sync` read and rewrite it statically through the AST.
 - Never compute a range. Write a string literal.
 - Quoted keys (`"@acme/core"`) are fine.
 
+## The default catalog
+
+The default catalog is declared as `catalogs.default` or as the top-level
+`catalog` setting, in a flat or nested form (see "`overrides` and `catalog`:
+two forms each" in [options.md](options.md)); never both, which fails the
+build. Either spelling ships as `catalogs.default` and is a full catalog:
+`:exact` and `:peers` variants, `overridesFromCatalogs` pinning and `upgrade`
+discovery apply to it. A consumer writes `catalog:` or `catalog:default`.
+
 ## Specifiers
 
 | Field | Write | Why |
@@ -65,6 +74,14 @@ Read-only forms are fine: `pnpm:preview`, `upgrade --check`,
 `upgrade --dry-run`, `export --dry-run`.
 
 ## Union and map fields keep unmanaged entries on export
+
+`export` writes the default catalog under the key the consumer's
+`pnpm-workspace.yaml` already uses (flat `catalog`, nested `catalog` with
+sub-keys, or `catalogs.default`; neither: `catalogs.default`), never both.
+Nested `overrides` in the file stays nested. The default catalog merges per
+package with the file's own entries: the managed value wins on a shared key,
+and entries only the file holds stay. Named catalogs still replace by name on
+export, while an install keeps the consumer's entries; that gap is open.
 
 For fields whose runtime strategy is a union (`publicHoistPattern`,
 `hoistPattern`, `minimumReleaseAgeExclude`, `trustPolicyExclude`,

@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T06:40:01Z
+  at: 2026-11-30T20:23:27Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 1c767ae3834f1ca0
+    body: cd25200230e1052f
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -42,7 +42,23 @@ pure `normalizeCatalogs` live in `package/src/catalogs.ts`; the
 `PluginConfig` (`package/src/define-plugin.ts:31`) is a hand-authored
 interface — one `FieldInput<T>` per field — written by hand rather than
 derived, specifically so each field can carry rich per-field JSDoc for
-authoring DX.[^define-plugin] `FieldInput<T>` (`define-plugin.ts:10`) is
+authoring DX.[^define-plugin] `overrides` and `catalog` each accept two forms. The flat form is a map of
+package to value. The nested form is an object with `rules` (overrides) or
+`entries` (catalog) beside the sub-keys `unused`, and for a catalog `mode` and
+`defaultSaveTarget`; an object with neither `rules` nor `entries` is read as a
+flat map, so `unused` there is a package name. Build-time desugaring turns the
+nested form into pnpm's hook-time shape (see
+[managed fields](managed-pnpm-fields.md)). A sub-key together with its
+twin setting, `catalog` together with `catalogs.default`, a
+`value`/`enforcement`/`excludeByRepo` wrapper on `catalog`, a foreign key
+beside `rules`/`entries`, a non-object `rules`/`entries`, or an `unused` outside its two values fails the
+build. See
+[kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md).
+`catalog` is a full catalog, as `catalogs.default` is: `:exact`/`:peers`,
+`overridesFromCatalogs` pinning and `upgrade` discovery all apply. `local.catalog`
+replaces the managed default catalog by name.
+
+`FieldInput<T>` (`define-plugin.ts:10`) is
 either a bare `T` or `{ value, enforcement }`, letting an author override
 the default enforcement per field.[^define-plugin]
 

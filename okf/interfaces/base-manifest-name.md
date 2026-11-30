@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T04:57:23Z
+  at: 2026-11-30T20:23:27Z
 sources:
   - id: runtime-index
     resource: ../../package/src/runtime/index.ts
@@ -19,7 +19,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: b90d8d1a37fefa06
+    body: 64a9b95dac35c5cc
 ---
 
 # { base, manifest, name } contract
@@ -47,6 +47,11 @@ caller built against a two-argument `createHooks` is broken by this
 contract.[^runtime-index]
 
 ## What stays stable
+
+- `base` never contains a `catalog` key and `base.overrides` is always the flat
+  map: the nested forms are desugared at build time, so the default catalog
+  ships as `catalogs.default`. See
+  [kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md).
 
 - `base` and `manifest` carry no Effect, no functions, and nothing but
   serializable data — `Base` and `Manifest` are plain `Record` types

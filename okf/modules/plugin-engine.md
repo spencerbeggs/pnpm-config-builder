@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T04:57:23Z
+  at: 2026-11-30T20:23:27Z
 sources:
   - id: plugin-index
     resource: ../../package/src/plugin/index.ts
@@ -17,7 +17,7 @@ sources:
     resource: ../../package/src/plugin/serialize.ts
 x-okfit-integrity:
   generated:
-    body: 7bf77e14a28c6ca1
+    body: 14b4aecd7390eda1
 ---
 
 # Plugin engine
@@ -48,6 +48,16 @@ inline catalog declarations, including materialized `<name>:peers`
 catalogs and opted-in `<name>:exact` catalogs, before validating; a
 `normalizeCatalogs` throw (an exact-opted range naming no single version)
 surfaces as a `ConfigError` (`package/src/plugin/freeze.ts:64`).[^freeze]
+Before any of that, `freeze` desugars the nested forms: `overrides:
+{ rules, unused }` becomes `overrides` plus `warnUnusedOverrides`, and
+`catalog: { entries, mode, defaultSaveTarget, unused }` (or a flat `catalog`
+map) is folded as `{ packages: entries }` into `catalogs.default`, with
+`catalogMode`, `saveCatalogName` and `catalogPrune` for its other sub-keys.
+An empty catalog ships no `catalogs.default`. A sub-key and its twin, `catalog`
+and `catalogs.default`, a wrapper option on `catalog`, a foreign key beside
+`rules` or `entries`, or an `unused` outside its two values fails the build as
+a `ConfigError` naming both keys; `local` goes through the same desugar. See
+[kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md).
 `peerDependencyRules` is likewise special-cased:
 `resolvePeerDependencyRules` (`package/src/plugin/allowed-versions.ts`,
 imported at `package/src/plugin/freeze.ts:7`, called at

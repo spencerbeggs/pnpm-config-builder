@@ -23,7 +23,7 @@ task touches the area it covers; do not load the bundle by default.
 - `okf/modules/` (5) — one file per owned unit of code: `plugin-engine.md`
   (the build-time engine, `PnpmConfigPlugin`, freeze), `runtime.md` (the
   zero-dependency pnpmfile runtime, `createHooks`, strategy table),
-  `settings-policy.md` (the `FIELD_REGISTRY` policy table over the 110
+  `settings-policy.md` (the `FIELD_REGISTRY` policy table over the 113
   managed pnpm settings), `cli.md` (`upgrade`, `export`, `preview`, `sync`),
   `patches.md` (patch discovery and path rewrite). Load the matching module
   before editing `package/src/**` under that area.
