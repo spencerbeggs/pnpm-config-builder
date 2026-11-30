@@ -174,3 +174,110 @@ describe("upgrade --family", () => {
 		}),
 	);
 });
+
+// An interop catalog: `effect` is a locked exact member, and @effect/vitest
+// 4.1.5 peers on effect ^4.1.9, so it is only installable once effect moves.
+const INTEROP = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: { dependency: "4.1.7", peer: { value: "^4.1.7", strategy: "interop" } },
+    "@effect/vitest": { dependency: "^4.1.0", peer: { value: "^4.1.0", strategy: "interop" } },
+   },
+   families: [{ name: "effect", members: ["effect"] }],
+  },
+ },
+});
+`;
+const interopResolver = makeStubResolver({
+	versions: { effect: ["4.1.7", "4.1.9"], "@effect/vitest": ["4.1.0", "4.1.5"] },
+	peerDependencies: { "@effect/vitest": { "4.1.5": { effect: "^4.1.9" } } },
+});
+
+describe("interop groups with a locked member", () => {
+	it.effect("control: with the family locked, a dependent is held to what the locked member satisfies", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(INTEROP);
+			const out = yield* runUpgrade({ file, resolver: interopResolver });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('effect: { dependency: "4.1.7", peer: { value: "^4.1.7"');
+			expect(written).toContain('"@effect/vitest": { dependency: "^4.1.0"');
+			expect(out.changed.map((r) => r.pkg)).not.toContain("effect");
+			expect(out.locked.map((r) => [r.pkg, r.to])).toEqual([["effect", "4.1.9"]]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect(
+		"--family moves the locked interop member to the version its report advertised, and the dependent with it",
+		() =>
+			Effect.gen(function* () {
+				const file = writeTmpConfig(INTEROP);
+				const out = yield* runUpgrade({ file, resolver: interopResolver, families: ["effect"] });
+				const written = readFileSync(file, "utf8");
+				expect(written).toContain('effect: { dependency: "4.1.9"');
+				expect(written).toContain('"@effect/vitest": { dependency: "^4.1.5"');
+				expect(out.conflicts).toEqual([]);
+				expect(out.locked).toEqual([]);
+			}).pipe(provideNodeFs),
+	);
+});
+
+describe("--family stays within the breaking line", () => {
+	it.effect("a 0.x member stays within its minor", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { fx: { packages: { oxc: "0.74.1" }, families: [{ name: "oxc", members: ["oxc"] }] } },
+});
+`);
+			const out = yield* runUpgrade({
+				file,
+				resolver: makeStubResolver({ versions: { oxc: ["0.74.1", "0.74.3", "0.75.0", "0.96.0"] } }),
+				families: ["oxc"],
+			});
+			expect(readFileSync(file, "utf8")).toContain('oxc: "0.74.3"');
+			expect(out.changed.map((r) => r.to)).toEqual(["0.74.3"]);
+		}).pipe(provideNodeFs),
+	);
+});
+
+describe("upgrade --check (human)", () => {
+	it.effect("prints the informational block for locked members and exits 0", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(config("^5.9.3"));
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--check", file]);
+			expect(Exit.isSuccess(exit)).toBe(true);
+			const stdout = yield* s.stdout;
+			expect(stdout).toContain("Catalogs are in sync.");
+			expect(stdout).toContain("Locked family members with a newer version");
+			expect(stdout).toContain("fx.effect");
+			expect(stdout).toContain("--family effect");
+		}),
+	);
+});
+
+describe("--family over families that cannot be read statically", () => {
+	it.effect("says the families could not be read, not that none are declared", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+const FAMILIES = [{ name: "effect", members: ["effect"] }];
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { fx: { packages: { effect: "4.1.7" }, families: FAMILIES } },
+});
+`);
+			const s = yield* session;
+			const exit = yield* runUpgradeCommand(s, layer, ["--yes", "--family", "effect", file]);
+			const failure = failureOf(exit);
+			expect(failure).toBeInstanceOf(UpgradeUsageError);
+			const message = (failure as UpgradeUsageError).message;
+			expect(message).toContain("could not read families statically");
+			expect(message).toContain('"fx"');
+			expect(message).not.toContain("declares no families");
+		}),
+	);
+});

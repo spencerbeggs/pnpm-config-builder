@@ -25,17 +25,27 @@ function stringList(node: Node | undefined): string[] {
 /**
  * Read one catalog's `families` literal: each family whose `name` is a string
  * literal, with the string literals of its `members` and `exclude`. A family
- * written any other way is not read; the build still checks it.
+ * written any other way is not read (the build still checks it), and
+ * `complete` is false so a caller can say the list could not be read
+ * statically rather than that it declares nothing.
  */
-function readFamilies(decl: Node): { name: string; members: string[]; exclude: string[] }[] {
+function readFamilies(decl: Node): {
+	families: { name: string; members: string[]; exclude: string[] }[];
+	complete: boolean;
+} {
 	const list = prop(decl, "families");
-	if (list?.type !== "ArrayExpression") return [];
-	return ((list.elements as (Node | null)[]) ?? []).flatMap((el) => {
-		if (el?.type !== "ObjectExpression") return [];
-		const name = prop(el, "name");
-		if (name?.type !== "Literal" || typeof name.value !== "string") return [];
+	if (list === undefined) return { families: [], complete: true };
+	if (list.type !== "ArrayExpression") return { families: [], complete: false };
+	let complete = true;
+	const families = ((list.elements as (Node | null)[]) ?? []).flatMap((el) => {
+		const name = el?.type === "ObjectExpression" ? prop(el, "name") : undefined;
+		if (el?.type !== "ObjectExpression" || name?.type !== "Literal" || typeof name.value !== "string") {
+			complete = false;
+			return [];
+		}
 		return [{ name: name.value, members: stringList(prop(el, "members")), exclude: stringList(prop(el, "exclude")) }];
 	});
+	return { families, complete };
 }
 
 function operatorOf(range: string): "^" | "~" | "" {
@@ -58,7 +68,9 @@ function operatorOf(range: string): "^" | "~" | "" {
  * Each entry also carries the `family` that locks it, read statically from
  * its catalog's `families` (string literals only) and expanded over the
  * catalog's package names by `familyMembership`; `families` names every
- * family so read, in source order, so `--family` can tell a typo.
+ * family so read, in source order, so `--family` can tell a typo, and
+ * `unreadFamilies` names each catalog whose `families` could not be read
+ * statically (a const reference, a spread, a computed name).
  * `catalogs` names every declared catalog in source order, including one
  * that yields no entries, so `--catalog` can tell an empty catalog from a
  * typo. `skippedRefs` carries the same skips as `{ catalog, pkg }` pairs, so
@@ -76,6 +88,7 @@ export function discoverCatalogEntries(
 	skippedRefs: { catalog: string; pkg: string }[];
 	catalogs: string[];
 	families: string[];
+	unreadFamilies: string[];
 } {
 	const result = parseSync(filename, source);
 	if (result.errors.length > 0) {
@@ -86,6 +99,7 @@ export function discoverCatalogEntries(
 	const skippedRefs: { catalog: string; pkg: string }[] = [];
 	const declared: string[] = [];
 	const declaredFamilies: string[] = [];
+	const unreadFamilies: string[] = [];
 	// Walk one catalog's package map. A value is a range literal or, in a
 	// named catalog, a range object; anything not rewritable is skipped.
 	const walkPackages = (catalog: string, packages: Node, membership: ReadonlyMap<string, string> = new Map()) => {
@@ -163,6 +177,7 @@ export function discoverCatalogEntries(
 		skippedRefs,
 		catalogs: declared,
 		families: declaredFamilies,
+		unreadFamilies,
 	});
 
 	const arg = findPluginArg(program);
@@ -179,8 +194,9 @@ export function discoverCatalogEntries(
 			if (decl.type !== "ObjectExpression") continue;
 			const packages = prop(decl, "packages");
 			if (packages?.type !== "ObjectExpression") continue;
-			const families = readFamilies(decl);
+			const { families, complete } = readFamilies(decl);
 			declaredFamilies.push(...families.map((f) => f.name));
+			if (!complete) unreadFamilies.push(catalog);
 			const names = ((packages.properties as Node[]) ?? []).flatMap((p) => {
 				const name = p.type === "Property" ? keyName(p.key as Node) : undefined;
 				return name === undefined ? [] : [name];

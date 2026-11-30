@@ -19,7 +19,13 @@ export function planEntry(
 	versions: readonly string[],
 ): Effect.Effect<Candidate[], PeerRangeError> {
 	return Effect.gen(function* () {
-		const range = parseRange(entry.currentRange);
+		// A family member is exact, so its own range admits nothing newer. Its
+		// in-range tier is instead the breaking line, what a caret on the current
+		// version admits (the major from 1.0, the minor for 0.x), which is where
+		// `upgrade --family` moves it.
+		const range = parseRange(
+			entry.family !== undefined && entry.operator === "" ? `^${bareVersion(entry.currentRange)}` : entry.currentRange,
+		);
 		const current = parseVersion(bareVersion(entry.currentRange));
 		const currentMajor = current?.major ?? 0;
 
@@ -92,9 +98,9 @@ export function planEntry(
  * which for a 0.x caret routinely falls OUTSIDE the current range (`^0.2.0`
  * does not contain 0.3.0); the never-cross-a-range rule protects against
  * surprise REGISTRY majors, and the workspace version is this repo's own
- * declared next release. A family member is exact, so it has no in-range
- * candidate: once unlocked (`upgrade --family`) it takes its newest candidate
- * within its own major, so the tier rules still hold — a stable member never
+ * declared next release. An unlocked family member (`upgrade --family`) takes
+ * its in-range candidate too, which `planEntry` computes over its breaking
+ * line (the major from 1.0, the minor for 0.x), so the tier rules still hold — a stable member never
  * sees a prerelease, and nothing unattended crosses a major. Undefined when
  * nothing but keep is on offer.
  *
@@ -105,6 +111,5 @@ export function planEntry(
  */
 export function defaultPick(entry: CatalogEntry, candidates: readonly Candidate[]): Candidate | undefined {
 	if (entry.source === "workspace") return candidates.find((c) => c.kind !== "keep");
-	if (entry.family !== undefined) return candidates.findLast((c) => c.kind !== "keep" && !c.isMajor);
 	return candidates.find((c) => c.kind === "in-range");
 }

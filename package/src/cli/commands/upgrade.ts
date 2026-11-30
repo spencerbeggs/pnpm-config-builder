@@ -182,7 +182,7 @@ export function readCatalogSource(
 	file: string,
 	catalog?: string,
 ): Effect.Effect<
-	{ source: string; entries: CatalogEntry[]; skipped: string[]; families: string[] },
+	{ source: string; entries: CatalogEntry[]; skipped: string[]; families: string[]; unreadFamilies: string[] },
 	UpgradeError,
 	FileSystem.FileSystem | Path.Path
 > {
@@ -193,11 +193,11 @@ export function readCatalogSource(
 		const { text: source } = yield* AtomicFile.readText(file).pipe(
 			Effect.mapError(() => new UpgradeError({ message: `Cannot read ${file}` })),
 		);
-		const { entries, skipped, skippedRefs, catalogs, families } = yield* Effect.try({
+		const { entries, skipped, skippedRefs, catalogs, families, unreadFamilies } = yield* Effect.try({
 			try: () => discoverCatalogEntries(source, file),
 			catch: (e) => new UpgradeError({ message: Fmt.describe(e) }),
 		});
-		if (catalog === undefined) return { source, entries, skipped, families };
+		if (catalog === undefined) return { source, entries, skipped, families, unreadFamilies };
 		if (!catalogs.includes(catalog)) {
 			return yield* Effect.fail(
 				new UpgradeError({ message: unknownCatalogMessage(catalog, catalogs), kind: "catalog" }),
@@ -210,6 +210,7 @@ export function readCatalogSource(
 			// `a.b` would otherwise leak its skips into a `--catalog a` run.
 			skipped: skippedRefs.filter((r) => r.catalog === catalog).map((r) => `${r.catalog}.${r.pkg}`),
 			families,
+			unreadFamilies,
 		};
 	});
 }
@@ -229,10 +230,18 @@ export function unknownCatalogMessage(catalog: string, declared: readonly string
  *
  * @internal
  */
-export function unknownFamilyMessage(unknown: readonly string[], declared: readonly string[]): string {
+export function unknownFamilyMessage(
+	unknown: readonly string[],
+	declared: readonly string[],
+	unread: readonly string[] = [],
+): string {
 	const names = unknown.map((n) => `"${n}"`).join(", ");
-	const list = declared.length === 0 ? "it declares no families" : `declared: ${declared.join(", ")}`;
-	return `No family named ${names} in the config (${list})`;
+	const known = declared.length === 0 ? [] : [`declared: ${declared.join(", ")}`];
+	if (unread.length > 0) {
+		const where = unread.map((c) => `"${c}"`).join(", ");
+		return `No family named ${names} could be found: could not read families statically in catalog ${where}; write them as a literal list${known.length > 0 ? ` (${known[0]})` : ""}`;
+	}
+	return `No family named ${names} in the config (${known[0] ?? "it declares no families"})`;
 }
 
 /** Which entries a run owns: npm entries for `upgrade`, workspace entries for `sync`. @internal */
@@ -566,8 +575,12 @@ export function runUpgrade(opts: {
 			}
 		}
 
-		// group interop entries by catalog and reconcile each group
-		const interopEntries = entries.filter((e) => e.strategy === "interop");
+		// Group interop entries by catalog and reconcile each group. A locked
+		// member stays in its group, pinned at its current version with no edits
+		// of its own, so its dependents still reconcile against it: dropping it
+		// would let a dependent move to a version whose peer the lock forbids.
+		const lockedSet = new Set(lockedEntries);
+		const interopEntries = [...entries, ...lockedEntries].filter((e) => e.strategy === "interop");
 		const conflicts: InteropConflict[] = [];
 		const byCatalog = new Map<string, CatalogEntry[]>();
 		for (const e of interopEntries) {
@@ -578,15 +591,21 @@ export function runUpgrade(opts: {
 		for (const [, group] of byCatalog) {
 			const members: GroupMember[] = [];
 			for (const e of group) {
+				const current = bareVersion(e.currentRange);
+				if (lockedSet.has(e)) {
+					members.push({ pkg: e.pkg, ceiling: current, candidates: [current] });
+					continue;
+				}
 				const versions = versionsByPkg.gated.get(versionKeyOf(e)) ?? [];
 				const cands = yield* planEntry(e, versions).pipe(Effect.orElseSucceed(() => []));
-				const inRange = cands.find((c) => c.kind === "in-range");
-				const ceiling = inRange ? inRange.version : bareVersion(e.currentRange);
-				members.push({ pkg: e.pkg, ceiling, candidates: versions });
+				// The same pick the tier path makes, so an unlocked exact family
+				// member (which never has an in-range candidate) can rise too.
+				members.push({ pkg: e.pkg, ceiling: defaultPick(e, cands)?.version ?? current, candidates: versions });
 			}
 			const result = yield* runInterop(members, opts.resolver);
-			interopEdits.push(...buildInteropEdits(group, result));
-			for (const e of group) {
+			const moving = group.filter((e) => !lockedSet.has(e));
+			interopEdits.push(...buildInteropEdits(moving, result));
+			for (const e of moving) {
 				if (!interopEntryChanged(e, result)) continue;
 				// Annotate the row with the new range when the range itself moved; a
 				// peer-only interop change keeps `to` absent, like the strategy paths.
@@ -1075,11 +1094,11 @@ function validateFamilies(
 		Effect.option,
 		Effect.flatMap((read) => {
 			if (Option.isNone(read)) return Effect.void;
-			const declared = read.value.families;
+			const { families: declared, unreadFamilies } = read.value;
 			const unknown = names.filter((n) => !declared.includes(n));
 			return unknown.length === 0
 				? Effect.void
-				: Effect.fail(new UpgradeUsageError({ message: unknownFamilyMessage(unknown, declared) }));
+				: Effect.fail(new UpgradeUsageError({ message: unknownFamilyMessage(unknown, declared, unreadFamilies) }));
 		}),
 	);
 }
@@ -1207,7 +1226,9 @@ export const upgradeCommand = Command.make(
 					return yield* Effect.fail(failure);
 				}
 				// Drift and in-sync are the gate's normal answers → stdout, exit by CliExit.
-				const outcome = checkOutcome(Result.isSuccess(result) ? result.success.changed : []);
+				const outcome = Result.isSuccess(result)
+					? checkOutcome(result.success.changed, result.success.locked)
+					: checkOutcome([]);
 				yield* CliFormat.print(format, { doc: () => outcome.doc, json: () => json.data }, ONE_LINE);
 				return yield* CliExit.set(outcome.exitCode);
 			}
