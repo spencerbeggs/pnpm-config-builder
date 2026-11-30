@@ -24,7 +24,6 @@ export const FIELD_SAMPLES: Readonly<Record<string, { readonly input: unknown; r
 	ignoredOptionalDependencies: { input: ["a", "b"], expected: ["a", "b"] },
 	update: { input: {"ignoreDeps": ["typescript"], "changeset": false}, expected: {"ignoreDeps": ["typescript"], "changeset": false} },
 	updateConfig: { input: {"ignoreDependencies": ["a"]}, expected: {"ignoreDependencies": ["a"]} },
-	catalog: { input: {"a": "1"}, expected: {"a": "1"} },
 	minimumReleaseAgeStrict: { input: true, expected: true },
 	minimumReleaseAgeIgnoreMissingTime: { input: true, expected: true },
 	trustPolicy: { input: "off", expected: "off" },

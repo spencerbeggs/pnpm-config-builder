@@ -7,7 +7,7 @@ import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
 import { pinCatalogs, resolveOverrides } from "./overrides-from-catalogs.js";
-import { isWrappedField } from "./second-forms.js";
+import { desugarSecondForms, isWrappedField } from "./second-forms.js";
 
 export { isWrappedField };
 
@@ -103,9 +103,16 @@ function normalizeField(input: unknown): FieldDecl {
  * @internal
  */
 export function freeze(
-	config: PluginConfig,
+	authored: PluginConfig,
 ): Effect.Effect<{ base: Base; manifest: Manifest; name: string }, ConfigError> {
 	return Effect.gen(function* () {
+		// pnpm 12's nested `overrides` and `catalog` forms are rewritten into the flat
+		// settings first, so every later read sees one shape.
+		const config = yield* Effect.try({
+			try: () =>
+				desugarSecondForms(authored as unknown as Record<string, unknown>, "config") as unknown as PluginConfig,
+			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
+		});
 		const base: Base = {};
 		const manifest: Manifest = {};
 		// catalogs is always present and special: normalize the inline declarations into
@@ -150,7 +157,7 @@ export function freeze(
 		}
 		const directiveError = (error: unknown) => new ConfigError({ message: Fmt.describe(error) });
 		for (const [field, reg] of Object.entries(FIELD_REGISTRY)) {
-			if (field === "catalogs") continue;
+			if (field === "catalogs" || field === "catalog") continue;
 			let raw = (config as unknown as Record<string, unknown>)[field];
 			// `overridesFromCatalogs` is a directive beside `overrides`, not a managed
 			// field of its own: with it present, an unauthored `overrides` still

@@ -513,3 +513,76 @@ describe("freeze overridesFromCatalogs with a respelled authored selector", () =
 		}),
 	);
 });
+
+describe("freeze on pnpm 12's second forms", () => {
+	const cfg = (extra: Record<string, unknown>) => ({ name: "@test/cfg", catalogs: {}, ...extra }) as never;
+
+	it.effect("ships the same base for either overrides form", () =>
+		Effect.gen(function* () {
+			const flat = yield* freeze(cfg({ overrides: { a: "1" } }));
+			const nested = yield* freeze(cfg({ overrides: { rules: { a: "1" } } }));
+			expect(nested.base.overrides).toEqual(flat.base.overrides);
+		}),
+	);
+
+	it.effect("maps overrides.unused to warnUnusedOverrides", () =>
+		Effect.gen(function* () {
+			const { base, manifest } = yield* freeze(cfg({ overrides: { rules: { a: "1" }, unused: "ignore" } }));
+			expect(base.warnUnusedOverrides).toBe(false);
+			expect(manifest.warnUnusedOverrides).toEqual({ strategy: "scalar", enforcement: "absent" });
+		}),
+	);
+
+	it.effect("folds catalog into catalogs.default", () =>
+		Effect.gen(function* () {
+			const { base, manifest } = yield* freeze(cfg({ catalog: { a: "^1.2.0" } }));
+			expect(catalogsOf(base).default).toEqual({ a: "^1.2.0" });
+			expect("catalog" in base).toBe(false);
+			expect("catalog" in manifest).toBe(false);
+		}),
+	);
+
+	it.effect("folds a nested catalog and sets its twins", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(cfg({ catalog: { entries: { a: "^1.2.0" }, mode: "strict" } }));
+			expect(base.catalogMode).toBe("strict");
+			expect(catalogsOf(base).default).toEqual({ a: "^1.2.0" });
+		}),
+	);
+
+	it.effect("drops an empty nested catalog but keeps its twins", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(cfg({ catalog: { entries: {}, mode: "strict" } }));
+			expect(catalogsOf(base).default).toBeUndefined();
+			expect(base.catalogMode).toBe("strict");
+		}),
+	);
+
+	it.effect("keeps a wrapper's enforcement on overrides, not on warnUnusedOverrides", () =>
+		Effect.gen(function* () {
+			const { manifest } = yield* freeze(
+				cfg({ overrides: { value: { rules: { a: "1" }, unused: "ignore" }, enforcement: "error" } }),
+			);
+			expect(manifest.overrides?.enforcement).toBe("error");
+			expect(manifest.warnUnusedOverrides?.enforcement).toBe("absent");
+		}),
+	);
+
+	it.effect("refuses catalog beside catalogs.default", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(cfg({ catalog: { a: "1" }, catalogs: { default: { packages: { b: "1" } } } })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/catalog and catalogs\.default/);
+		}),
+	);
+
+	it.effect("refuses a wrapper on catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(cfg({ catalog: { value: { a: "1" }, enforcement: "error" } })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/catalog does not take value, enforcement or excludeByRepo/);
+		}),
+	);
+});

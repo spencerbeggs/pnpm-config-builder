@@ -1,5 +1,8 @@
+import { it as effectIt } from "@effect/vitest";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import type { CatalogDeclaration } from "../../src/catalogs.js";
+import { freeze } from "../../src/plugin/freeze.js";
 import { deriveOverrides, resolveOverrides } from "../../src/plugin/overrides-from-catalogs.js";
 
 const catalogs: Record<string, CatalogDeclaration> = {
@@ -184,4 +187,24 @@ describe("resolveOverrides", () => {
 			"@effect/vitest@^4.0.0": "4.0.3",
 		});
 	});
+});
+
+describe("overridesFromCatalogs over a folded catalog", () => {
+	effectIt.effect('pins a folded catalog through catalog: "default"', () =>
+		Effect.gen(function* () {
+			const folded = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {},
+				catalog: { a: "^1.2.0" },
+				overridesFromCatalogs: { catalog: "default" },
+			} as never);
+			const declared = yield* freeze({
+				name: "@test/cfg",
+				catalogs: { default: { packages: { a: "^1.2.0" } } },
+				overridesFromCatalogs: { catalog: "default" },
+			});
+			expect(folded.base.overrides).toEqual({ "a@^1.0.0": "1.2.0" });
+			expect(folded.base.overrides).toEqual(declared.base.overrides);
+		}),
+	);
 });
