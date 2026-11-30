@@ -19,7 +19,8 @@ type Directive = Record<string, unknown> & {
 	strategy?: "union" | "difference" | "merge" | "rewrite";
 };
 
-const isMap = (v: unknown): v is Record<string, unknown> => Predicate.isObject(v) && !Array.isArray(v);
+/** `Predicate.isObject` already refuses arrays; this only narrows to a string-keyed record. */
+const isMap = (v: unknown): v is Record<string, unknown> => Predicate.isObject(v);
 
 /** `local` with its second forms desugared, and its `catalog` held apart as a directive. */
 interface FlatLocal {
@@ -166,10 +167,13 @@ export function effectiveManaged(
 	const fileCatalogs = isMap(flatParsed.catalogs) ? flatParsed.catalogs : {};
 	if (catalogs.default !== undefined || defaultCatalog !== undefined) {
 		const next = defaultCatalogOf(catalogs.default, defaultCatalog, fileCatalogs.default);
-		const { default: _, ...named } = catalogs;
-		if (next !== undefined) out.catalogs = { ...named, default: next };
-		else if (Object.keys(named).length > 0) out.catalogs = named;
-		else delete out.catalogs;
+		if (next !== undefined) {
+			out.catalogs = { ...catalogs, default: next }; // `default` keeps its position
+		} else {
+			const { default: _, ...named } = catalogs;
+			if (Object.keys(named).length > 0) out.catalogs = named;
+			else delete out.catalogs;
+		}
 	}
 	return out;
 }

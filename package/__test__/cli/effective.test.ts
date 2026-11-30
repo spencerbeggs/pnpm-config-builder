@@ -186,6 +186,11 @@ describe("local.catalog directives on the default catalog", () => {
 		expect((out.catalogs as Record<string, unknown>).silk).toEqual({ b: "^2" });
 	});
 
+	it("keeps the default catalog where it sits among the catalogs", () => {
+		const out = exported({ catalog: { strategy: "union", value: { n: "^4" } } });
+		expect(Object.keys(out.catalogs as Record<string, unknown>)).toEqual(["default", "silk"]);
+	});
+
 	it("merge is union", () => {
 		const out = exported({ catalog: { strategy: "merge", value: { a: "^9", n: "^4" } } });
 		expect(defaultOf(out)).toEqual({ a: "^9", f: "^3", z: "^1", n: "^4" });
