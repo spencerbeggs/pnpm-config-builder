@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: claude-code/opus
-  at: 2026-11-30T20:23:27Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: registry
     resource: ../../package/src/registry.ts
@@ -17,7 +17,7 @@ sources:
     resource: "npm:@effected/pnpm/settings"
 x-okfit-integrity:
   generated:
-    body: 44d158d5ddc7605a
+    body: d515c982d3fd0fa4
 ---
 
 # Settings policy table
@@ -54,7 +54,7 @@ setting the table has no policy for.[^freeze]
 ## What lives inside
 
 Only policy. The strategies a policy names are owned by `runtime/strategies/`;
-`catalogs`, `overrides` (with `overridesFromCatalogs`) and
+`catalogs`, `overrides` (fed by the catalogs' `families`) and
 `peerDependencyRules` (with `allowedVersionsFromCatalogs`) carry build-time
 directives resolved in `freeze` before validation. See
 [settings-catalog-from-the-kit](../decisions/settings-catalog-from-the-kit.md)

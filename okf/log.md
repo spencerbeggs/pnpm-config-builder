@@ -10,6 +10,21 @@
 * Updated export and preview commands
 * Updated { base, manifest, name } contract
 * Updated LocalDirective
+* Added A catalog declares locked families whose overrides are scoped to their owners
+* Added A catalog entry names its two outputs, `dependency` and `peer`, and where its version comes from
+* Updated An opt-in `<name>:exact` catalog derived from each range
+* Updated Builds never write
+* Updated CLI
+* Updated CLI output, audience and exit codes
+* Updated Catalog entry, peer strategy, and version source
+* Updated No execution of the config
+* Added family
+* Updated freeze
+* Added owner
+* Updated strategy
+* Updated sync command
+* Added sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
+* Updated upgrade command
 
 ## 2026-11-29
 

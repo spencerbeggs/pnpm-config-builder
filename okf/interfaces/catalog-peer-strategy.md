@@ -1,13 +1,13 @@
 ---
 type: Interface
 title: Catalog entry, peer strategy, and version source
-description: The catalog package spec shape an author writes, the PeerStrategy/VersionSource authoring fields, and the colon-only <name>:peers materialized catalog naming.
+description: The catalog entry shape an author writes ({ dependency, peer, source, exact }), the PeerStrategy/VersionSource authoring fields, and the colon-only <name>:peers catalog naming.
 resource: ../../package/src/catalogs.ts
 x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-13T04:57:23Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: discover-ts
     resource: ../../package/src/cli/discover.ts
@@ -19,42 +19,48 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: d36b69e514a5cad7
+    body: bbfb7a783c681d87
 ---
 
 # Catalog entry, peer strategy, and version source
 
 ## What a consumer gets
 
-A catalog package's version is a bare range string, or an object carrying
-a materialized peer range plus optional CLI metadata:[^catalogs-ts]
+A catalog entry is a bare dependency string (an npm entry with no peer), or
+an object naming its two outputs and where its version comes
+from:[^catalogs-ts]
 
 ```ts
 type CatalogPackageSpec =
- | string
- | {
-   range: string;
-   peer?: string;
-   strategy?: PeerStrategy;
-   source?: VersionSource;
-   };
+  | string
+  | {
+      dependency: string;
+      peer?: string | { value: string; strategy?: PeerStrategy };
+      source?: VersionSource;
+      exact?: string | false;
+    };
 ```
 
-`PeerStrategy` is `"lock" | "lock-minor" | "interop"` — how the `upgrade`
-CLI recomputes a materialized `peer` range when `range` is bumped.
-CLI-only metadata; the runtime ignores it.[^catalogs-ts] `VersionSource` is
-`"registry" | "workspace"` (absent = `"registry"`) — where the `upgrade`
-CLI resolves the entry's `range` from.[^catalogs-ts]
+`dependency` is any specifier pnpm accepts, served under `catalog:<name>`.
+`peer` is served under `catalog:<name>:peers`: a bare string is hand-set and
+nothing derives it; `{ value, strategy }` is re-derived from `dependency` by
+`strategy` whenever `upgrade` or `sync` moves the dependency. `PeerStrategy`
+is `"lock" | "lock-minor" | "interop"`. `VersionSource` is
+`"npm" | "workspace"` (absent = `"npm"`): where the next `dependency` is
+read from, and so which command moves the entry (`upgrade` npm entries,
+`sync` workspace ones). Both are CLI-only metadata the runtime
+ignores.[^catalogs-ts] The earlier keys `range`, an entry-level `strategy`
+and `source: "registry"` fail the build, naming their replacement; see
+[catalog entry outputs](../decisions/catalog-entry-outputs.md).
 
 ## Why `source` is orthogonal to `strategy`
 
-`source` governs *where* a version is resolved from; `strategy` governs
-*how* `peer` is derived from `range`. Collapsing the two would drop peer
-materialization entirely — a workspace-sourced entry still needs a peer
-strategy to materialize its `peer` range, and a registry-sourced entry can
-equally use any of the three strategies.[^catalogs-ts] Both are CLI/build-side
-metadata that `normalizeCatalogs` ignores when producing the runtime-facing
-catalog maps.[^catalogs-ts]
+`source` governs *where* a version is resolved from; `peer.strategy`
+governs *how* `peer` is derived from `dependency`. A workspace-sourced entry
+still needs a peer strategy to derive its peer, and an npm entry can equally
+use any of the three strategies. `source` sits on the entry, not on each
+value, because the dependency and the peer name the same
+package.[^catalogs-ts]
 
 ## The `<name>:peers` materialized catalog naming
 
@@ -80,9 +86,9 @@ identically.[^discover-ts]
 ## What stays stable
 
 - `normalizeCatalogs` is pure: the base catalog uses each package's
-  `range` (or the bare string); the peers catalog, when emitted, uses
-  `peer` verbatim.[^catalogs-ts]
-- `strategy` and `source` never reach the runtime — they exist purely for
+  `dependency` (or the bare string); the peers catalog, when emitted, uses
+  the peer's value verbatim.[^catalogs-ts]
+- `peer.strategy` and `source` never reach the runtime — they exist purely for
   the `upgrade` CLI's discover → plan → rewrite pipeline (see
   [field-policy](../models/field-policy.md) for the maintainer
   side of the descriptor this authoring shape ultimately feeds through
@@ -90,8 +96,8 @@ identically.[^discover-ts]
 
 ## What is not part of the promise
 
-- How `strategy` (`lock`, `lock-minor`, `interop`) actually recomputes a
-  `peer` range, how interop group reconciliation resolves cross-peer
+- How `peer.strategy` (`lock`, `lock-minor`, `interop`) actually recomputes a
+  `peer` value, how interop group reconciliation resolves cross-peer
   conflicts, and how `source: "workspace"` resolves a next-release
   version are `upgrade`-CLI-side pipeline mechanics, not part of this
   authoring contract.

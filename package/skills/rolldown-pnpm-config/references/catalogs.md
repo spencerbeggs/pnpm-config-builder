@@ -9,7 +9,9 @@ Write the `catalogs` object literally inside the `PnpmConfigPlugin({...})`
 call. `upgrade` and `sync` read and rewrite it statically through the AST.
 
 - Never hoist it into a variable, a spread, a helper or another module.
-- Never compute a range. Write a string literal.
+- Never compute a version. Write a string literal, and keep `families`,
+  `members` and `exclude` literal lists: `upgrade --family` refuses a
+  spread, an identifier or a call there.
 - Quoted keys (`"@acme/core"`) are fine.
 
 ## The default catalog
@@ -17,10 +19,11 @@ call. `upgrade` and `sync` read and rewrite it statically through the AST.
 The default catalog is declared as `catalogs.default` or as the top-level
 `catalog` setting, in a flat or nested form (see "`overrides` and `catalog`:
 two forms each" in [options.md](options.md)); never both, which fails the
-build. Either spelling ships as `catalogs.default`, and
-`overridesFromCatalogs` pinning, divergence warnings and `upgrade` discovery
-apply to it. The `:exact` and `:peers` variants need `catalogs.default`: the
-`catalog` setting takes plain ranges, with no `exact` or `peer`. A consumer writes `catalog:` or `catalog:default`.
+build. Either spelling ships as `catalogs.default`, and divergence warnings,
+`upgrade` discovery and a `sync` pair naming `default` apply to it. The
+`:exact` and `:peers` variants and `families` need `catalogs.default`: the
+`catalog` setting takes plain dependency strings, with no `exact`, `peer`
+or `families`. A consumer writes `catalog:` or `catalog:default`.
 
 ## Specifiers
 
@@ -38,13 +41,87 @@ a peer as `{ value, strategy }` (`"lock"`, `"lock-minor"` or `"interop"`) so
 
 ## Entries
 
-- An entry for a workspace package sets `source: "workspace"`, so `upgrade`
-  and `sync` read the next release version from the workspace (manifests plus
-  pending changesets) instead of the registry.
-- Never edit the `dependency` of a `sync.catalog` entry by hand. `sync` owns it.
-- Add every publishable workspace member in `sync.members.scope` to the sync
-  catalog, or leave it out explicitly with `sync.members.exclude`. The
-  membership gate fails otherwise.
+An entry is a bare dependency string (an npm entry with no peer), or an
+object naming what it writes:
+
+```ts
+catalogs: {
+  acme: {
+    packages: {
+      typescript: "^5.9.0",
+      effect: { dependency: "^4.1.7", peer: { value: "^4.1.0", strategy: "lock-minor" } },
+      "@acme/core": { dependency: "^1.2.0", peer: { value: "^1.2.0", strategy: "lock-minor" }, source: "workspace" },
+      "left-pad": { dependency: "^1.3.0", peer: "*" },
+    },
+  },
+},
+```
+
+- `dependency` is any specifier, served under `catalog:<name>`. A move keeps
+  its operator.
+- `peer` is served under `catalog:<name>:peers`. `{ value, strategy }` is
+  re-derived on every move; a bare string is hand-set and never touched.
+- `source: "workspace"` marks a package of this monorepo. `sync` moves it,
+  reading the next release version from manifests plus pending changesets.
+  `"npm"` (the default) is `upgrade`'s.
+- Never write `range`, an entry-level `strategy` or `source: "registry"`:
+  the build fails naming `dependency`, `peer.strategy` and `"npm"`.
+
+## Who moves an entry
+
+- `upgrade` moves npm entries. It shows a workspace entry read-only and
+  never moves it.
+- `sync` moves workspace entries, in every catalog of `sync.catalogs`, and
+  leaves npm entries alone, ripples included.
+- Every workspace entry's catalog needs a `sync` pair. A workspace entry in a
+  catalog no pair owns, or any workspace entry with no `sync` block, fails the
+  build and every install. Add `{ catalog, members: { scope } }` to
+  `sync.catalogs`, or set `source: "npm"`.
+- Never edit a workspace entry's `dependency` by hand. `sync` owns it.
+- Add every publishable workspace member in a pair's `members.scope` to that
+  pair's catalog, or leave it out explicitly with `members.exclude`. The
+  membership gate fails otherwise, and so does a package two pairs' scopes
+  both match.
+
+## Families lock a release line
+
+A family locks entries of one catalog that move together, only when asked:
+
+```ts
+catalogs: {
+  effect: {
+    packages: {
+      effect: "4.1.7",
+      "@effect/platform-node": "4.1.7",
+      "@effect/tsgo": "0.6.0",
+    },
+    families: [
+      { name: "effect", members: ["effect", "@effect/*"], exclude: ["@effect/tsgo"], owners: ["@acme/*"] },
+      { name: "tsgo", members: ["@effect/tsgo"] },
+    ],
+  },
+},
+```
+
+- `members` and `exclude` are exact names or globs over that catalog's
+  entries; `exclude` wins. A name that is no entry, or a glob that matches
+  none, fails the build. A new entry matching a glob joins the family.
+- Every member's `dependency` is one exact version (`4.1.7`, not `^4.1.7`),
+  and never `source: "workspace"`. Members need not share a version.
+- A package belongs to one family. A family `name` is unique across the
+  whole config, not only within its catalog.
+- Each owner glob adds `"<owner>><member>": "<version>"` to `overrides`.
+  It pins the owner's regular dependency edges only: pnpm never overrides a
+  peer edge, so a member the owner reaches as a peer is fixed by the
+  consumer's own `catalog:<name>` dependency. Nothing is pinned graph-wide.
+  An authored `overrides` selector wins over a generated one.
+- `upgrade --yes` and `--check` skip members; `--check` lists a newer member
+  as informational and still exits 0. `upgrade --yes --family <name>`
+  (repeatable) moves each member to its newest version in its breaking line
+  (the major, or the minor on 0.x). That moves versions, so it is the user's
+  to run.
+- `overridesFromCatalogs` no longer exists and fails the build. Declare a
+  family with `owners`, or write `overrides`.
 
 ## Never put the plugin in its own catalog
 

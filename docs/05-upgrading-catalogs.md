@@ -2,6 +2,8 @@
 
 The `rolldown-pnpm-config upgrade` command rewrites the version ranges in your config file in place. It reads the catalog packages you authored, resolves what is published, lets you pick new ranges and writes the file back — preserving the surrounding formatting and leaving everything outside the catalogs untouched.
 
+`upgrade` moves the catalog entries that come from npm. An entry with `source: "workspace"` belongs to `rolldown-pnpm-config sync`, which moves it to the version its package's next release will publish (see [Workspace-sourced entries](#workspace-sourced-entries)). The members of a locked family move only when you ask (see [Locked families](#locked-families)).
+
 ## The command
 
 ```bash
@@ -18,9 +20,9 @@ Only simple ranges are touched — a bare version or a `^`/`~` range (`5.9.0`, `
 
 ## Interactive table (default)
 
-Run with no flags and the command shows every discovered catalog package at once as a table, one row per package, modeled on `pnpm up -i`. Each row is a radio group over that package's candidates with `●`/`○` bubbles — keep is preselected on every row, so the table starts as a no-op. Candidates appear in order: keep, then the latest in-range version, then `minor`, then latest. `↑`/`↓` (or `k`/`j`) move the cursor between rows, `←`/`→` (or `h`/`l`) move the selection within the row under the cursor, and `⏎` applies from wherever the cursor sits. `Esc` or `Ctrl-C` quits without writing anything and exits `130`, so a script can tell a quit from an apply. The table scrolls to fit the terminal, and while versions resolve a live progress line shows how far along the run is.
+Run with no flags and the command shows every discovered catalog package at once as a table, one row per package, modeled on `pnpm up -i`. Each row is a radio group over that package's candidates with `●`/`○` bubbles — keep is preselected on every row, so the table starts as a no-op. Candidates appear in order: keep, then the latest in-range version, then `minor`, then latest. `↑`/`↓` (or `k`/`j`) move the cursor between rows, `←`/`→` (or `h`/`l`) move the selection within the row under the cursor, and `⏎` applies from wherever the cursor sits. `Esc` closes the table without writing anything and exits `0`; `Ctrl-C` interrupts it, writes nothing and exits `130`. The table scrolls to fit the terminal, and while versions resolve a live progress line shows how far along the run is.
 
-Every discovered row is shown, including packages already at their newest version — those appear as non-selectable context so a fully up-to-date catalog is never hidden. The cursor starts on the first actionable row, skipping past any leading up-to-date ones. When the run cannot prompt — piped output, a CI or agent audience, or `TERM=dumb` (see [Output, audience and exit codes](#output-audience-and-exit-codes)) — the command automatically falls back to the same projection `--preview` prints, since there is nobody to drive the table.
+Every discovered row is shown, including packages already at their newest version — those appear as non-selectable context so a fully up-to-date catalog is never hidden. The cursor starts on the first actionable row, skipping past any leading up-to-date ones. A workspace-sourced entry is a read-only row showing only its current version (`workspace; sync moves it`), and the cursor skips it. A locked family is one group row: `space` (or `→`) opens it to list its members, which are selectable only while it is open, and `←` closes it again, resetting its members to keep. When the run cannot prompt — piped output, a CI or agent audience, or `TERM=dumb` (see [Output, audience and exit codes](#output-audience-and-exit-codes)) — the command automatically falls back to the same projection `--preview` prints, since there is nobody to drive the table.
 
 The `minor` candidate is the latest version within the package's current major line that sits beyond its caret range but below the next major — the meaningful intermediate for a `0.x` package whose caret locks the minor. It offers, say, `0.50.0` rather than forcing a jump straight from `0.49.x` to the `1.0` major. The tier is omitted when it would coincide with the in-range pick or the overall latest.
 
@@ -41,6 +43,7 @@ npx rolldown-pnpm-config upgrade
 | `--catalog <name>` | Scopes the run to a single named catalog, in every mode: the interactive table, `--preview`, `--check` (drift and exit code come from that catalog alone), `--yes` (writes only its entries), `--dry-run` and both `--format json` documents. A name the config does not declare fails the run (exit `1`, nothing written) with a message listing the declared catalogs. A declared catalog with no rewritable entries is not an error. |
 | `--preview` | Non-interactive projection: resolves every package, takes the default picks and prints the colorized summary — no table, no write. |
 | `--full` | Applies to the non-interactive projection (`--preview` and the CI fallback): includes up-to-date entries the projection would otherwise omit. The interactive table already shows every entry, so the flag is a no-op there. |
+| `--family <name>` | Also moves the members of this locked family, each to its newest version within its breaking line (the major from `1.0`, the minor for `0.x`; never a prerelease from a stable version), and opens its group in the table. Repeatable. A name no family carries is a usage error (exit `64`) listing the declared families, and so is any `--family` while a catalog's `families`, `members` or `exclude` is not a literal list. |
 | `--check` | Pure drift gate: resolves exactly as `--yes` would, writes nothing (even combined with `--yes`), and exits `0` when every entry is in sync or `1` when anything would have been rewritten. A resolution failure also exits `1`, with a report on stderr labelled as a resolution error rather than drift. The exit code is the contract — release validation phases call this. |
 | `--format <auto\|json>` | `auto` (the default) renders for whoever is reading. `json` is machine-readable output for the non-interactive modes (`--check`, `--yes`, `--dry-run`): stdout carries exactly one single-line JSON document; all human-facing text moves to stderr or is suppressed. Exit codes are unchanged. `--format json` is rejected as a usage error (exit `64`) with the interactive path and with `--preview`. This replaces the old `--json` flag, which is now an unknown flag. |
 
@@ -74,7 +77,7 @@ out=$(npx rolldown-pnpm-config upgrade --check --format json) || echo "catalogs 
 echo "$out" | jq -r '.drift[] | "\(.catalog).\(.pkg): \(.from) -> \(.to // "?") (\(.source))"'
 ```
 
-`upgrade --check --format json` emits `{"command":"check","inSync":true|false,"drift":[...]}` where each drift row is `{"catalog":"effected","pkg":"@effected/app","from":"^0.7.0","to":"^0.8.0","source":"workspace"}` (`to` is omitted for a peer-only resync). A failure keeps the non-zero exit but still emits a document — `{"command":"check","inSync":false,"error":{"kind":"resolution","message":"..."}}` — so a bash gate never sees exit `1` with an empty stdout; the human-readable failure label goes to stderr. `error.kind` is `"peer-strategy"` when the run refused to apply with an incompatible peer strategy, `"changeset"` when a workspace-sourced entry resolved past a malformed pending changeset (see [Workspace-sourced entries](#workspace-sourced-entries)), `"catalog"` when `--catalog` names no catalog the config declares, and `"resolution"` for every other failure. `upgrade --yes --format json` and `upgrade --dry-run --format json` emit `{"command":"upgrade","applied":true|false,"updated":n,"changed":[...],"skipped":[...],"conflicts":[...]}` with `changed` rows in the same shape as `drift`; `applied` is `true` only when the run wrote at least one change — it is `false` under `--dry-run` and on an already-in-sync run, so keying on it never mistakes a no-op for a real apply. Without one of those modes, `--format json` fails fast as a usage error (exit `64`) — JSON mode never enters the interactive table.
+`upgrade --check --format json` emits `{"command":"check","inSync":true|false,"drift":[...]}` where each drift row is `{"catalog":"effect","pkg":"effect","from":"^4.1.0","to":"^4.1.7","source":"npm"}` (`to` is omitted for a peer-only resync; `family` is added for a family member moved by `--family`). When a locked family member has a newer version the run left alone, the document also carries a `locked` array in the same row shape; it never affects `inSync` or the exit code. A failure keeps the non-zero exit but still emits a document — `{"command":"check","inSync":false,"error":{"kind":"resolution","message":"..."}}` — so a bash gate never sees exit `1` with an empty stdout; the human-readable failure label goes to stderr. `error.kind` is `"peer-strategy"` when the run refused to apply with an incompatible peer strategy, `"catalog"` when `--catalog` names no catalog the config declares, and `"resolution"` for every other failure. `upgrade --yes --format json` and `upgrade --dry-run --format json` emit `{"command":"upgrade","applied":true|false,"updated":n,"changed":[...],"skipped":[...],"conflicts":[...]}` (plus `locked` when it applies) with `changed` rows in the same shape as `drift`; `applied` is `true` only when the run wrote at least one change — it is `false` under `--dry-run` and on an already-in-sync run, so keying on it never mistakes a no-op for a real apply. Without one of those modes, `--format json` fails fast as a usage error (exit `64`) — JSON mode never enters the interactive table.
 
 A prerelease-pinned package (for example `^3.0.0-next.8`) is offered same-track prerelease candidates (`next.9` and beyond) alongside the usual stable ones, instead of being frozen until a stable release ships. A package name the registry cannot resolve at all — a typo, a removed package, an auth failure — is surfaced as its own warning rather than silently treated as up to date: the table banners it, `--preview` appends it to the projection and `--yes` fails the run outright.
 
@@ -88,52 +91,65 @@ The product — summaries, `--check`'s report, `--format json` documents — goe
 | --------- | ------- |
 | `0` | Success, including `--check` with every catalog in sync. |
 | `1` | `--check` found drift, or the run failed (no config file, a `--catalog` naming no declared catalog, a registry or resolution failure, an unsatisfiable range). |
-| `64` | Usage error: an unknown flag (including the retired `--json`), a bad `--format` value, more than one audience flag, or `--format json` without `--check`/`--yes`/`--dry-run` or with `--preview`. |
+| `64` | Usage error: an unknown flag (including the retired `--json`), a bad `--format` value, more than one audience flag, `--format json` without `--check`/`--yes`/`--dry-run` or with `--preview`, or a `--family` naming no declared family or used while families cannot be read statically. |
 | `130` | You interrupted the interactive table with `Ctrl-C`; nothing was written. (`Esc` closes it with `cancelled; nothing written` and exits `0`.) |
 
-## Materialized peer ranges
+## Peer values
 
-A catalog package is usually a bare range. It can also be the object form, which carries a separate `peer` range and an optional `strategy` the upgrade command uses to keep that peer in sync:
+A catalog package is usually a bare dependency string. It can also be the object form, which names its two outputs, `dependency` and `peer`:
 
 ```ts
 catalogs: {
   default: {
     packages: {
       typescript: "^5.9.0",
-      effect: { range: "^3.18.0", peer: "^3.18.0", strategy: "lock" },
+      effect: { dependency: "^3.18.0", peer: { value: "^3.18.0", strategy: "lock" } },
+      "left-pad": { dependency: "^1.3.0", peer: "*" },
     },
   },
 }
 ```
 
-The `peer` value is materialized in source. The runtime emits it verbatim as a separate peers catalog named `<name>:peers`, so consuming repos can reference a peer-compatible range distinct from the main one. (The legacy camelCase `<name>Peers` alias from earlier releases is no longer emitted.) `strategy` is read only by the upgrade command and tells it how to recompute that peer when the main range moves:
+The runtime emits each `peer` value verbatim as a separate peers catalog named `<name>:peers`, so consuming repos can reference a peer-compatible range distinct from the main one. (The legacy camelCase `<name>Peers` alias from earlier releases is no longer emitted.) A bare-string `peer` is hand-set: nothing derives it. `{ value, strategy }` tells the command how to recompute `value` whenever `dependency` moves:
 
 - `lock` pins the peer to the exact resolved version **as published**, operator preserved (`^6.5.1`) — including any prerelease identifier (`^3.0.0-next.8` stays `^3.0.0-next.8`, never rebuilt into an unpublished `^3.0.0`).
 - `lock-minor` floors a stable version's patch to `.0`, operator preserved (`^6.5.0`). On a prerelease version, flooring would exclude the very version being catalogued, so `lock-minor` degrades to `lock` behavior and reports a warning instead.
+- `interop` reconciles the peers of the whole catalog group against each other's `peerDependencies`.
 
-When you bump a package that has a `strategy`, the command recomputes its `peer` to match. If a package declares a `strategy` but has no `peer` yet, the command materializes one from the current range. Packages without a `strategy` are left exactly as written, even when you keep the current range for a package that does have one.
+`value` is required: write the initial peer yourself. Entries without a derived peer keep their `peer` exactly as written, even when you keep the current range for one that has one. The keys earlier releases read — `range`, a `strategy` beside `peer`, and `source: "registry"` — fail the build, naming `dependency`, `peer.strategy` and `"npm"`.
+
+## Locked families
+
+A catalog's `families` lock release families (see [Concepts](./03-concepts.md#locked-families-and-owner-scoped-overrides)). Every member is an exact version, and `upgrade` treats it as locked:
+
+- `--yes` and `--check` skip it unless `--family <name>` names its family. `--check` still lists a member with a newer version, under `Locked family members with a newer version (not drift)`, with the `upgrade --yes --family <name>` command that would move it; that list never fails the gate.
+- With `--family`, each member moves to its own newest version within its breaking line. Members need not share a version.
+- In the table the family is one group row you open to pick members.
+- A locked member that uses the `interop` strategy stays in its group at its current version, so a dependent is never moved past it.
+
+`upgrade` reads `families` statically, like the rest of the catalog: keep each family, its `members` and its `exclude` as literal lists, or `--family` refuses to run.
 
 ## Workspace-sourced entries
 
-An object-form entry can declare `source: "workspace"` to resolve its range from the local workspace's **next release versions** instead of the npm registry — each package's current manifest version overlaid with any pending changeset bump. `source` is orthogonal to `strategy`: `source` decides where the range comes from, `strategy` still decides how `peer` is derived from it.
+An object-form entry can declare `source: "workspace"` for a package of the plugin's own monorepo. Its next version is the workspace's **next release version** — each package's current manifest version overlaid with any pending changeset bump — and only `rolldown-pnpm-config sync` moves it. `upgrade` never does: `--yes` and `--check` neither move nor report it, the table shows it read-only, and `upgrade` reads no pending changesets. `source` is orthogonal to the peer strategy: `source` decides where the version comes from, `peer.strategy` still decides how `peer` is derived from it.
 
 ```ts
 catalogs: {
   effected: {
     packages: {
-      "@effected/semver": { range: "^0.5.0", peer: "^0.5.0", strategy: "lock-minor", source: "workspace" },
+      "@effected/semver": { dependency: "^0.5.0", peer: { value: "^0.5.0", strategy: "lock-minor" }, source: "workspace" },
     },
   },
-}
+},
+sync: { catalogs: [{ catalog: "effected", members: { scope: "@effected/*" } }] },
 ```
 
-The value is `"workspace"`, never `"workspace:^"` — the colon form reads as the pnpm workspace protocol, which cannot resolve for consumers of a published config dependency. Packages are enumerated following the `packages:` globs declared in the workspace's own `pnpm-workspace.yaml` — including nested globs and exclusion patterns, via `@effected/workspaces` (the root is found by walking up from the config file to the nearest `pnpm-workspace.yaml`). Every workspace package with a name and a version is resolvable — there is no publishability filter: catalog membership and publish policy are the author's decisions, not the resolver's.
+The value is `"workspace"`, never `"workspace:^"` — the colon form reads as the pnpm workspace protocol, which cannot resolve for consumers of a published config dependency. Every workspace entry's catalog needs a pair in `sync.catalogs` (or the one-pair `sync: { catalog, members }` shorthand): a workspace entry in a catalog no pair owns, or any workspace entry with no `sync` block, fails the build and every install, since nothing would ever move it. `sync`, in turn, moves only workspace entries and leaves a synced catalog's npm entries to `upgrade`.
 
-Two behaviors differ from registry-sourced entries:
+When `sync` resolves a workspace entry:
 
-- **The release-age gate exempts them.** An unpublished next version has no publish timestamp, so the gate would otherwise hold every workspace entry forever.
-- **`--yes` and `--check` apply the workspace version even outside the caret range.** `^0.2.0` does not contain `0.3.0`, but the workspace version is this repo's own declared next release, not a surprise registry major.
+- **The release-age gate exempts it.** An unpublished next version has no publish timestamp, so the gate would otherwise hold every workspace entry forever.
+- **It takes the workspace version even outside the caret range.** `^0.2.0` does not contain `0.3.0`, but the workspace version is this repo's own declared next release, not a surprise registry major.
+- **A malformed pending changeset fails the run.** It drops only its own bumps, so the packages it names would resolve to their current version rather than their next; `sync` fails before writing (`error.kind` `"changeset"`) rather than write a range one release behind.
 
-A malformed pending changeset (one that will not parse) drops only its own bumps; the valid changesets still apply. The packages it names then resolve to their current version rather than their next, so the CLI never skips it silently. `--check`, `--yes` and `--format json` fail with exit `1` before writing anything (`error.kind` `"changeset"`): unattended, they would otherwise write a range one release behind, or report in sync against stale versions. The interactive table, the non-interactive summary and `--preview` print a warning on stderr naming each skipped file and why it would not parse, then carry on. Either happens only when a workspace-sourced entry actually resolved; a catalog that reads nothing from the workspace is unaffected.
-
-Builds never write. The `PnpmConfigPlugin` build reads the config exactly as authored — the CLI owns all source rewriting: `upgrade --yes` applies workspace drift, and `upgrade --check` is the CI drift gate. A sync workflow runs the CLI, not the build.
+Builds never write. The `PnpmConfigPlugin` build reads the config exactly as authored — the CLI owns all source rewriting: `upgrade --yes` applies npm drift, `sync` applies workspace drift, and `upgrade --check` and `sync --check` are the CI drift gates. A sync workflow runs the CLI, not the build.

@@ -1,13 +1,11 @@
 ---
 type: Decision
 title: An opt-in `<name>:exact` catalog derived from each range
-description: Tools that must pin the kit exactly get a derived `<name>:exact` catalog (operator stripped from each range), opted into per declaration, failing loudly on a range with no single version and following overridesFromCatalogs' frozen pins.
+description: Tools that must pin the kit exactly get a derived `<name>:exact` catalog (operator stripped from each entry's dependency), opted into per declaration and failing loudly on a dependency with no single version.
 status: stable
 sources:
   - id: catalogs
     resource: ../../package/src/catalogs.ts
-  - id: overrides
-    resource: ../../package/src/plugin/overrides-from-catalogs.ts
   - id: freeze
     resource: ../../package/src/plugin/freeze.ts
 tags:
@@ -15,10 +13,10 @@ tags:
   - release
 generated:
   by: okfit/claude-code
-  at: 2026-11-12T19:15:27Z
+  at: 2026-11-30T23:24:43Z
 x-okfit-integrity:
   generated:
-    body: 68e906da5ace6358
+    body: ef005e08d4b6dc74
   verified:
     by: human:spencer
     at: 2026-11-25T19:24:34Z
@@ -46,15 +44,13 @@ and stopped moving when the catalog's plugin was bumped.
 
 `CatalogDeclaration.exact: true` makes `normalizeCatalogs` emit a third
 catalog, `<name>:exact`, beside `<name>` and `<name>:peers`. Each entry is
-the range with its operator stripped. The rules:
+the entry's `dependency` with its operator stripped. The rules:
 
 - **Opt-in per declaration.** A catalog that does not set `exact: true`
   emits nothing new, and an entry-level `exact` there is an error rather
   than silently ignored.
 - **Derivable means one comparator on one version**: `^`, `~`, `>=`, `=`
-  or none. That is the operator set `overridesFromCatalogs` derives its pins
-  from (`PINNABLE_OPERATORS`), not the narrower set (`=` or none) it accepts
-  as an exact override value. A prerelease derives (`^1.0.0-rc.1` → `1.0.0-rc.1`). Compound ranges,
+  or none (`EXACT_OPERATORS`). A prerelease derives (`^1.0.0-rc.1` → `1.0.0-rc.1`). Compound ranges,
   wildcards, tags, `<`/`>`, `X.x`, partial versions and protocol specifiers
   do not.
 - **A non-derivable range fails the build** with the catalog, package and
@@ -66,19 +62,14 @@ the range with its operator stripped. The rules:
   next `upgrade` would turn `^1.2` into `^1.5.0`, which derives, and the
   upgrade itself would break the build. A partial range is asked to be
   written as a full version instead.
-- **It follows the frozen pin.** `pinCatalogs` writes the override's exact
-  version into `<name>:exact` as well as `<name>`, so
-  `catalog:<name>:exact` and the graph-wide override never disagree. When
-  the winning override for a member `<name>:exact` holds is not an exact
-  version (a hand-authored range such as `^4.1.5`), the build fails: the
-  derived version could fall outside that range, and a
-  `catalog:<name>:exact` dependent would resolve a second copy. The base
-  catalog keeps its range in that case, as before.
-- **It is derived, never declared.** `overridesFromCatalogs` and
-  `allowedVersionsFromCatalogs` reject `<name>:exact` as undeclared, as
-  they do `<name>:peers`, and `upgrade` reads only the authored
-  declaration, so the variant cannot drift: it re-derives from `range` on
-  every build.
+- **Nothing rewrites the served catalogs.** A locked family member is an
+  exact `dependency` by rule (see [catalog families](catalog-families.md)),
+  so its `<name>:exact` value is that same version and no override is ever
+  folded back into either catalog.
+- **It is derived, never declared.** `allowedVersionsFromCatalogs` rejects
+  `<name>:exact` as undeclared, as it does `<name>:peers`, and `upgrade`
+  reads only the authored declaration, so the variant cannot drift: it
+  re-derives from `dependency` on every build.
 
 - **A local override re-derives it at install.** `freeze` records the
   catalogs carrying a derived variant in the `catalogs` manifest entry's
@@ -108,6 +99,3 @@ Because it lands in `base.catalogs`, the pnpmfile runtime, `export` and
 - **Let an explicit `exact` override any range.** It would go stale on the
   next `upgrade`; restricting it to ranges `upgrade` cannot rewrite keeps
   both moving together.
-- **Derive `:exact` from the authored range only, ignoring the override.**
-  An authored override winning with a newer exact version would leave
-  `:exact` naming a second copy.

@@ -5,7 +5,7 @@ description: Discovery and rewrite in the upgrade CLI are 100% static through ox
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-09-09T06:03:08Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: discover
     resource: ../../package/src/cli/discover.ts
@@ -22,7 +22,7 @@ verified:
     at: 2026-11-25T19:21:37Z
 x-okfit-integrity:
   generated:
-    body: 70ff30c3b86b105e
+    body: 4935f32d001d44b5
   verified:
     by: human:spencer
     at: 2026-11-25T19:21:37Z
@@ -52,9 +52,9 @@ non-literal or with a complex multi-comparator range is reported in
 `skipped` as `<catalog>.<pkg>` and never throws
 (`discover.ts:72-77,136-139`).[^discover] This works by construction
 because there is exactly one canonical call shape (`PnpmConfigPlugin(...)`)
-and catalog values are literals or the `{ range, peer?, strategy?,
-source? }` object form (`CatalogPackageSpec`,
-`package/src/catalogs.ts:29-36`) with a literal `range`, so an "execute for
+and catalog values are literals or the `{ dependency, peer?, source?,
+exact? }` object form (`CatalogPackageSpec`, `package/src/catalogs.ts`)
+with a literal `dependency`, so an "execute for
 truth" step is unnecessary — the AST already contains the
 truth.[^discover][^catalogs] Static discovery is also on-brand for a
 rolldown-adjacent package and avoids running arbitrary build config just
@@ -84,7 +84,7 @@ worse.[^catalogs]
 ## Consequences
 
 - A catalog entry must be a simple-operator string literal (or the object
-  form with a literal `range`) to be discovered and rewritten; anything
+  form with a literal `dependency`) to be discovered and rewritten; anything
   else is reported as skipped, never silently dropped or guessed at.
 - Discovery assumes exactly one `PnpmConfigPlugin(...)` call per file;
   `findConfigFiles`/`pickConfigCandidate`

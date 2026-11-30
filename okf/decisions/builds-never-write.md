@@ -5,7 +5,7 @@ description: The build reads a plugin author's config exactly as authored; only 
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-10-11T16:23:32Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: freeze
     resource: ../../package/src/plugin/freeze.ts
@@ -22,7 +22,7 @@ verified:
     at: 2026-11-25T19:21:37Z
 x-okfit-integrity:
   generated:
-    body: 59bdffb07e027dc9
+    body: 0b77eb09c80567bc
   verified:
     by: human:spencer
     at: 2026-11-25T19:21:37Z
@@ -81,10 +81,8 @@ both defects above was to delete the `syncWorkspaceCatalogs` mutation path
 entirely rather than gate it more tightly. With the `upgrade` CLI as the
 sole writer, the cross-repo convergence requirement this feature had to
 satisfy is still met. The final shape is uniformly "as authored": both
-`normalizeCatalogs`, `resolvePeerDependencyRules` and, since the
-`overridesFromCatalogs` directive landed, `resolveOverrides` read the same
-`config.catalogs` value passed into `freeze` (`freeze.ts:64`, `freeze.ts:101`
-and `freeze.ts:106`),[^freeze] which eliminates the split-brain defect class
+`normalizeCatalogs`, `resolvePeerDependencyRules` and `resolveFamilies`
+read the same `config.catalogs` value passed into `freeze`,[^freeze] which eliminates the split-brain defect class
 outright — a build emits exactly what the source says, always. Because the
 defect was caught pre-publish, the whole surface — `syncWorkspaceCatalogs`,
 the `onCatalogUpdate` callback, and the `CatalogChange`/`CatalogChanges`

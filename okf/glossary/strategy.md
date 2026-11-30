@@ -5,7 +5,7 @@ description: A pure (base, local, ctx) => { merged, divergences } function that 
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-25T19:25:41Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: strategy-table
     resource: ../../package/src/runtime/strategies/table.ts
@@ -13,7 +13,7 @@ sources:
     resource: ../../package/src/catalogs.ts
 x-okfit-integrity:
   generated:
-    body: 9ab1f1b9cc53a1b7
+    body: 7d8099f2f02f5cb3
 ---
 
 # strategy
@@ -30,10 +30,16 @@ for why the two are split.
 
 This is a distinct concept from `PeerStrategy`
 (`"lock" | "lock-minor" | "interop"`) in `package/src/catalogs.ts`[^catalogs-peer-strategy],
-which is CLI-only metadata governing how the `upgrade` CLI recomputes a
-materialized `peer` range when a catalog `range` is bumped — the runtime
-ignores it entirely. The two "strategy" concepts share only the word;
-this collision is exactly why the term needs its own entry.
+written as `peer: { value, strategy }` on a catalog entry. It is CLI-only
+metadata governing how `upgrade` and `sync` re-derive the peer's `value`
+when they move the entry's `dependency` — the runtime ignores it entirely.
+A bare-string `peer` has no strategy and is never derived (see
+[catalog entry outputs](../decisions/catalog-entry-outputs.md)).
+
+The two "strategy" concepts share only the word, and a third use, the
+`local` directive's `strategy` (`union`, `difference`, `merge`,
+`rewrite`), is unrelated to both; this collision is exactly why the term
+needs its own entry.
 
 [^strategy-table]: strategy-table
 [^catalogs-peer-strategy]: catalogs-peer-strategy

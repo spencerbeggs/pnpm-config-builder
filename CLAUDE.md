@@ -27,13 +27,17 @@ task touches the area it covers; do not load the bundle by default.
   managed pnpm settings), `cli.md` (`upgrade`, `export`, `preview`, `sync`),
   `patches.md` (patch discovery and path rewrite). Load the matching module
   before editing `package/src/**` under that area.
-- `okf/decisions/` (27, two deprecated) — a choice made, the alternatives
+- `okf/decisions/` (30, two deprecated) — a choice made, the alternatives
   rejected, and why. Load before changing something that looks arbitrary —
   e.g. why builds never write (`builds-never-write.md`), why Effect is fenced
   to build time (`effect-at-build-time-only.md`), why every pnpm setting's
   schema and locations come from the kit's catalog while the plugin keeps
   only policy (`settings-catalog-from-the-kit.md`), why major bumps are
-  interactive-only (`major-bumps-interactive-only.md`), or why the examples
+  interactive-only (`major-bumps-interactive-only.md`), why a catalog entry
+  is `{ dependency, peer, source }` (`catalog-entry-outputs.md`), why
+  families lock exact members and scope their overrides to owners
+  (`catalog-families.md`), why `sync` moves only workspace entries and
+  `upgrade` only npm ones (`sync-owns-workspace-entries.md`), or why the examples
   link the package's TypeScript source through tsx
   (`workspace-source-links.md`) — before reversing it. A deprecated Decision
   names its replacement in `superseded_by`; read the successor instead.
@@ -53,9 +57,9 @@ task touches the area it covers; do not load the bundle by default.
   (`build-the-package.md`), recovering from a stale config-dependency lockfile, and the
   release/publish flow. Load before running a build or a release, not after
   something breaks.
-- `okf/glossary/` (8) — terms this project uses in a specific sense (`base`,
+- `okf/glossary/` (10) — terms this project uses in a specific sense (`base`,
   `manifest`, `freeze`, `strategy`, `divergence`, `enforcement`,
-  `interop-group`, `materialize`). Load when a word in this codebase doesn't
+  `interop-group`, `materialize`, `family`, `owner`). Load when a word in this codebase doesn't
   mean what the wider pnpm/Effect ecosystem means by it.
 - `okf/limitations/` (2) and `okf/references/pnpm-settings.md` — known edges
   of a contract, and the mirrored citation point for what a pnpm setting

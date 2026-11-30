@@ -8,7 +8,7 @@ tags:
   - compat
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:43:21Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: freeze
     resource: ../../package/src/plugin/freeze.ts
@@ -24,7 +24,7 @@ sources:
     resource: scratch pnpm 12.24 workspace, run 2026-11-30
 x-okfit-integrity:
   generated:
-    body: 4c45ffc3bf80a68b
+    body: 596e9f889d0ee2e4
 ---
 
 # The kit's settings catalog decides what the plugin supports
@@ -65,11 +65,12 @@ carry the second-form twins (`warnUnusedOverrides`, `catalogPrune`,
 `saveCatalogName`) are managed fields.[^registry]
 
 `catalog` is the default catalog, not a shorthand: `freeze` folds it as
-`{ packages: entries }` before `normalizeCatalogs`, so `overridesFromCatalogs`
-pinning, divergence warnings and `upgrade` discovery all apply to it. The
-`:exact` and `:peers` variants do not: they need a declaration's
-`exact: true` or `{ range, peer }` entries, which the kit's `catalog` type
-does not admit, so they need `catalogs.default`. Which form a value is comes
+`{ packages: entries }` before `normalizeCatalogs`, so divergence warnings,
+`upgrade` discovery and a `sync` pair naming `default` all apply to it. The
+`:exact` and `:peers` variants and `families` do not: they need a
+declaration's `exact: true`, `{ dependency, peer }` entries or a `families`
+list, which the kit's `catalog` type does not admit, so they need
+`catalogs.default` (see [catalog families](catalog-families.md)). Which form a value is comes
 from the kit's `PnpmPackageMap`: the nested form exactly when `rules` or
 `entries` holds a mapping. A sub-key together with its twin,
 or `catalog` together with `catalogs.default`, fails the build naming both
@@ -83,8 +84,8 @@ keys.
   kit's catalog describes `unused`, `mode` and `defaultSaveTarget`, and
   pnpm 12 reads them.
 - Treat `catalog` as a shorthand for the default catalog only. This leaves
-  two tiers of default catalog, one with variants, pinning and upgrade
-  discovery and one without.
+  two tiers of default catalog, one with variants and upgrade discovery
+  and one without.
 
 ## Consequences
 

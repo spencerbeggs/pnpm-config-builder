@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:23:27Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: plugin-index
     resource: ../../package/src/plugin/index.ts
@@ -15,9 +15,11 @@ sources:
     resource: ../../package/src/plugin/freeze.ts
   - id: serialize
     resource: ../../package/src/plugin/serialize.ts
+  - id: families
+    resource: ../../package/src/plugin/families.ts
 x-okfit-integrity:
   generated:
-    body: 14b4aecd7390eda1
+    body: 01dfd325b6a52cba
 ---
 
 # Plugin engine
@@ -64,24 +66,23 @@ imported at `package/src/plugin/freeze.ts:7`, called at
 `package/src/plugin/freeze.ts:86`) resolves an optional
 `allowedVersionsFromCatalogs` directive against the declared catalogs into
 concrete `allowedVersions` rules and strips the directive before
-validating, baking the result into `base`.[^freeze] `overrides` carries the
-sibling directive: `resolveOverrides`
-(`package/src/plugin/overrides-from-catalogs.ts`) derives one
-line-scoped `"<name>@^X.0.0": "X.Y.Z"` entry per simple-range member of
-the named catalog from the top-level `overridesFromCatalogs` (narrowed by
-its `include`/`exclude` name patterns, compiled with core `effect/Glob`)
-and merges
-the authored `overrides` over it, materializing the field when none was
-authored. After every field is resolved, `pinCatalogs` rewrites each
-pinned member's entry in `base.catalogs` to the exact version its final
-override names (an authored winner included, when it is an exact version),
-because pnpm never matches an override against a `catalog:` specifier and a
-catalog left at `~X.Y.Z` would let a `catalog:` dependent resolve a second
-copy. The member's `<name>:exact` entry, when the catalog opted in, takes
-the same version. The `:peers` catalogs, unpinned members and the authored
-config are untouched, so `upgrade` still reads and rewrites the authored range. The
-directive itself is not a managed field and never reaches `base` or
-`manifest`.[^freeze]
+validating, baking the result into `base`.[^freeze] `overrides` takes the families' output:
+`resolveFamilies` (`package/src/plugin/families.ts`) expands each catalog's
+`families` (`members` and `exclude`, exact names or globs, compiled with
+`@effected/glob`), checks every member is an exact-version npm entry in one
+family only, with family names unique across the config, and emits one
+`"<owner>><member>": "<version>"` entry per owner glob and member.
+`mergeOverrides` lays the authored `overrides` over them, dropping a
+generated selector an authored one spells canonically the same, and
+materializes the field when none was authored. The served catalogs are
+never rewritten: members are exact by rule. `freeze` refuses
+`overridesFromCatalogs` and the earlier entry keys (`range`, an entry-level
+`strategy`, `source: "registry"`), each naming its replacement, and refuses
+a `source: "workspace"` entry in a catalog no `sync` pair owns, reading
+`sync` (a plugin key that never reaches `base`) for that one check. See
+[catalog families](../decisions/catalog-families.md),
+[catalog entry outputs](../decisions/catalog-entry-outputs.md) and
+[sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).[^freeze]
 
 `serialize.ts` turns `{ base, manifest, name }` into the two virtual
 modules: the pnpmfile is `import { createHooks }` plus deterministically

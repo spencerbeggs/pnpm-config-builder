@@ -1,8 +1,10 @@
 # Operating `rolldown-pnpm-config sync`
 
-`sync` keeps the plugin's own catalog (`sync.catalog`) at the versions the
-next release will publish, and records every move in a running-list
-changeset. It reads the `sync` block of the config; the wiring reference
+`sync` keeps the plugin's own catalogs (each pair of `sync.catalogs`, or the
+one-pair `sync.catalog` shorthand) at the versions the next release will
+publish, and records every move in a running-list changeset. It moves only
+`source: "workspace"` entries: npm entries in a synced catalog are
+`upgrade`'s. It reads the `sync` block of the config; the wiring reference
 lists the fields.
 
 ```sh
@@ -17,7 +19,7 @@ that calls `PnpmConfigPlugin(...)`.
 | Mode | Writes | Network | Sections, in report order | Run by |
 | --- | --- | --- | --- | --- |
 | `sync` | yes | registry | membership refusal, then the write | the Catalog Sync workflow; you only when the user asks |
-| `sync --check` | never | registry | `versions`, `membership`, `floors` (only with `sync.floors: true`), `running-list`, `ripples` | the Catalog Sync workflow, as its gate |
+| `sync --check` | never | registry | `versions`, `membership`, `floors` (only with `sync.floors: true`), `running-list`, `ripples`; `versions`, `membership` and `ripples` once per pair | the Catalog Sync workflow, as its gate |
 | `sync --local` | never | none | `membership`, `export` | the pre-push hook; safe for you to run |
 | `sync --floors-only` | yes | none | the floors step alone: write or delete `.changeset/breaking-floor-*.md` | a floors script or hook; needs `sync.floors: true` |
 | `sync --check --floors-only` | never | none | `floors` | a floors gate; safe for you to run |
@@ -27,11 +29,14 @@ that calls `PnpmConfigPlugin(...)`.
 evaluated; none stops the others.
 
 What plain `sync` does, in order: refuse if a publishable member is missing
-(before any write); raise breaking floors when `sync.floors` is on; read the
-release plan; run `upgrade --yes` scoped to `sync.catalog`; repair ripples
-(entries behind a version the plan releases only as a dependency ripple);
-merge this run's moves into the running list (or rewrite a stale list when
-nothing moved); write the commit message to `sync.commit.messagePath`.
+from its pair's catalog (before any write); raise breaking floors when
+`sync.floors` is on; read the release plan; run one `upgrade --yes` over
+every pair's catalog, moving workspace entries only; repair ripples
+(workspace entries behind a version the plan releases only as a dependency
+ripple; a hand-set string `peer` is never derived); merge this run's moves
+into the running list, one heading per catalog (or rewrite a stale list
+when nothing moved); write the commit message to `sync.commit.messagePath`.
+With more than one pair the headline says `sync catalogs`.
 
 ## Exit codes
 
@@ -39,7 +44,7 @@ nothing moved); write the commit message to `sync.commit.messagePath`.
 | --- | --- |
 | 0 | every section ok, or the write succeeded |
 | 1 | a finding, a section that could not be evaluated, or a failed write (membership, release plan, upgrade, workspace) |
-| 64 | usage: `--check --local` or `--floors-only --local`; `--floors-only` with `sync.floors` off; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block |
+| 64 | usage: `--check --local` or `--floors-only --local`; `--floors-only` with `sync.floors` off; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block (both `sync.catalogs` and the shorthand, two pairs naming one catalog, several pairs without `commit.scope`) |
 
 Exit 1 does not mean drift. Read the report or the JSON before acting.
 
@@ -51,11 +56,17 @@ stdout. The document, wrapped here:
 
 ```json
 {"command":"sync","mode":"check","evaluated":true,"sections":[
-  {"section":"versions","status":"ok"},
-  {"section":"membership","status":"findings","rows":["  - @acme/new"],"remedy":"..."},
+  {"section":"versions","catalog":"acme","status":"ok"},
+  {"section":"membership","catalog":"acme","status":"findings","rows":["  - @acme/new"],"remedy":"..."},
   {"section":"ripples","status":"error","kind":"ReleasePlanError","message":"..."}
 ]}
 ```
+
+- `versions`, `membership` and `ripples` come once per pair, each carrying
+  `catalog`, also with one pair. A failure no one pair owns (an unreadable
+  workspace or release plan) is one `error` section with no `catalog`. In
+  the text view, with more than one pair, a heading ends
+  `(catalog <name>)`.
 
 - `status: "findings"` is an answer: the tree is out of sync, and `remedy`
   says what clears it.
@@ -90,8 +101,8 @@ could be evaluated (resolution error, not drift)".
 
 | Section | Finding means | Do |
 | --- | --- | --- |
-| `versions` | A `sync.catalog` entry is behind its next release version | Expected on any branch with a changeset. The workflow runs `sync` on the release PR. Run `pnpm catalog:sync` only if the user asks |
-| `membership` | A publishable member in `members.scope` is not in the catalog | Add an entry at the `PnpmConfigPlugin(...)` call site with `source: "workspace"`, or add it to `members.exclude` if it must not be catalogued |
+| `versions` | A workspace entry of the section's `catalog` is behind its next release version | Expected on any branch with a changeset. The workflow runs `sync` on the release PR. Run `pnpm catalog:sync` only if the user asks |
+| `membership` | A publishable member in a pair's `members.scope` is not in that pair's catalog | Add an entry to that catalog at the `PnpmConfigPlugin(...)` call site with `source: "workspace"`, or add it to the pair's `members.exclude` if it must not be catalogued |
 | `floors` | The `.changeset/breaking-floor-*.md` files differ from what the plan derives | Run `sync` (the workflow does) |
 | `running-list` | `.changeset/catalog-sync.md` disagrees with the catalog (hand-edited, or carried over a merge) | Run `sync`; it rewrites the list. Do not hand-edit the list |
 | `ripples` | An entry is behind a version the plan releases only as a dependency bump | Run `sync` (the workflow does) |
@@ -102,25 +113,25 @@ The `rows` of each section name the packages; copy them into your report to
 the user.
 
 Error kinds you will meet: `resolution` (a registry lookup failed: network,
-auth, or a package that does not exist), `catalog` (`sync.catalog` names a
+auth, or a package that does not exist), `catalog` (a sync pair names a
 catalog the config does not declare), `changeset` (a pending changeset will
 not parse), `peer-strategy`, `ReleasePlanError`, `SyncWorkspaceError` (no
 `pnpm-workspace.yaml`, a bad glob, a `members.scope` that matches no workspace
-package (a typo), or no publishable member while the catalog names some:
-check `publishConfig.access`), `LocalGateError` (the built
+package (a typo), a package two pairs' scopes both match, or no publishable
+member while the catalog names some: check `publishConfig.access`), `LocalGateError` (the built
 pnpmfile cannot be evaluated), `UpgradeError` (the running list or the config
 cannot be read, in `running-list` or `ripples`). Any other kind in `export`
 (a `PlatformError`, a YAML parse failure) means `pnpm-workspace.yaml` or the
 plugin's `package.json` cannot be read or parsed.
 
-## Why `--local` skips the sync catalog
+## Why `--local` skips the synced catalogs
 
 By default `--local` compares every catalog the built pnpmfile serves except
-`sync.catalog` and its derived `<sync.catalog>:peers` and
-`<sync.catalog>:exact` twins. The workflow's sync commits only
+each synced catalog and its derived `<catalog>:peers` and `<catalog>:exact`
+twins. The workflow's sync commits only
 the config literal and the changesets; it never re-exports
 `pnpm-workspace.yaml`, because `pnpm:export` is run by the user only. The
-yaml's copy of the sync catalog therefore lags by design, and comparing it
+yaml's copy of a synced catalog therefore lags by design, and comparing it
 would block every push. Version drift is `--check`'s question, and needs the
 network. Override the list with `sync.local.catalogs` only when the user asks.
 

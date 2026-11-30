@@ -7,7 +7,7 @@ x-okfit-kind: config
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:24:51Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: descriptors
     resource: ../../package/src/registry.ts
@@ -17,7 +17,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: bfe952d84fbf5f06
+    body: 77aa2da76a7dfd29
 ---
 
 # Managed pnpm fields
@@ -84,24 +84,23 @@ desugars at build time into the shape pnpm's hook receives (see
 | `catalog.unused` (`prune` / `ignore`) | `catalogPrune` (`true` / `false`) |
 
 `catalog` is a full default catalog: it is folded into `catalogs.default`
-before `normalizeCatalogs`, so the `:exact` and `:peers` variants,
-`overridesFromCatalogs` pinning and `upgrade` discovery apply to it, and the
+before `normalizeCatalogs`, so divergence warnings and `upgrade` discovery
+apply to it (the `:exact` and `:peers` variants and `families` need
+`catalogs.default`), and the
 shipped payload never contains a `catalog` key. The `catalog` row in the Resolution table is a
 policy row that the nested and flat forms both pass through, not a key that
 reaches pnpm. The twin settings are managed in their own right, and a
 sub-key together with its twin fails the build.
 
-`overrides` has the same kind of companion in the top-level
-`overridesFromCatalogs` directive — a `{ catalog, include?, exclude?, scope? }` (or
-array) input that `freeze` resolves into one `"<name>@^X.0.0": "X.Y.Z"`
-entry per simple-range member of the catalog (`^0.Y.0` on a 0.x line,
-`~0.0.0` on a 0.0.x one, the bare name under `scope: "any"`), merging the authored `overrides` over the
-result so a hand-written selector wins. Prerelease and compound-range
-members are skipped, never widened. `include` and `exclude` take exact
-names or glob patterns (`@effect/*`); `exclude` wins on overlap, and an
-entry matching no member (or an empty `include`) throws. Layered on by
-`package/src/plugin/overrides-from-catalogs.ts`; the policy row is
-unchanged.
+`overrides` has the same kind of companion in the catalogs' `families`
+(`catalogs.<name>.families`): `freeze` emits one
+`"<owner>><member>": "<version>"` entry per owner glob and exact-version
+member, and merges the authored `overrides` over the result, so a
+hand-written selector wins. Each pins the owner's regular dependency edges
+only; pnpm never applies an override to a peer edge, and no family entry is
+global. Layered on by `package/src/plugin/families.ts`; the policy row is
+unchanged. The earlier `overridesFromCatalogs` directive fails the build
+(see [catalog families](../decisions/catalog-families.md)).
 
 ## Hoisting — 17 fields
 

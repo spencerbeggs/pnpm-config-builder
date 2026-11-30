@@ -5,13 +5,13 @@ description: The single build-time step where Effect runs, validating a plugin a
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-25T19:25:41Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: freeze-impl
     resource: ../../package/src/plugin/freeze.ts
 x-okfit-integrity:
   generated:
-    body: c667927c13eea098
+    body: d9d6ccf5df5d9d8a
 ---
 
 # freeze
@@ -19,8 +19,11 @@ x-okfit-integrity:
 `freeze` is the one function in this repository that runs Effect[^freeze-impl].
 It takes the plugin author's `PluginConfig`, validates `name` and each
 declared field against its pnpm settings catalog Schema, resolves the
-`peerDependencyRules.allowedVersionsFromCatalogs` and `overridesFromCatalogs`
-directives into concrete entries, and returns
+`peerDependencyRules.allowedVersionsFromCatalogs` directive and the
+catalogs' `families` into concrete entries, refuses the configuration
+errors that would otherwise ship silently (removed entry keys,
+`overridesFromCatalogs`, a workspace entry no `sync` pair owns), and
+returns
 `{ base, manifest, name }` — the three values that cross into the bundled,
 zero-dependency runtime[^freeze-impl].
 

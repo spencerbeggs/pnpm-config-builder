@@ -133,24 +133,26 @@ Every field the CLI reads. Unknown keys are rejected, and a config with no
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `catalog` | required | The catalog `sync` owns and rewrites |
-| `members.scope` | required | Package-name glob, e.g. `"@acme/*"`; membership counts these names |
+| `catalogs` | one of `catalogs` or `catalog` | A non-empty list of `{ catalog, members }` pairs, one per catalog `sync` owns |
+| `catalog` | one of `catalogs` or `catalog` | Shorthand for one pair, beside `members`; never with `catalogs` |
+| `members.scope` | required in each pair | Package-name glob, e.g. `"@acme/*"`; membership counts these names |
 | `members.packages` | every workspace package | Globs over workspace-relative paths (`"packages/*"`), narrowing discovery |
 | `members.exclude` | `[]` | Package names or name globs left out, e.g. `"@acme/sidecar-*"` |
 | `changeset.path` | `.changeset/catalog-sync.md` | The running-list changeset |
 | `changeset.bump` | `"patch"` | The running list's bump for the plugin, `"patch"` or `"minor"` |
-| `commit.scope` | the `catalog` name | Scope of the headline `chore(<scope>): sync catalog to the next release versions` |
+| `commit.scope` | the catalog name with one pair; required with more | Scope of the headline `chore(<scope>): sync catalog to the next release versions` |
 | `commit.messagePath` | `.changeset/catalog-sync.commit.txt` | Where the commit message is written |
 | `floors` | `false` | Also raise and check breaking-floor changesets (`.changeset/breaking-floor-*.md`) |
 | `local.pnpmfile` | `dist/prod/npm/pkg/pnpmfile.mjs` | The built pnpmfile `--local` imports, relative to the plugin package |
-| `local.catalogs` | every served catalog except `<catalog>`, `<catalog>:peers` and `<catalog>:exact` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
+| `local.catalogs` | every served catalog except each synced `<catalog>`, `<catalog>:peers` and `<catalog>:exact` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
 
 - A member is publishable when its `publishConfig.access` is `"public"`;
   `private` is never read.
 - The plugin package (the nearest `package.json` above the config) is always
   excluded from membership, whatever the block says.
-- `sync` is CLI-only. It never reaches the pnpmfile, and `local.sync` is not
-  allowed.
+- `sync` moves only `source: "workspace"` entries; `upgrade` moves the rest.
+  Every workspace entry's catalog needs a pair, or the build fails.
+- `sync` never reaches the pnpmfile, and `local.sync` is not allowed.
 
 ## Workflow and hook templates
 

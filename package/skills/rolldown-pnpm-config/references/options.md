@@ -9,38 +9,61 @@ this file follows the code.
 ## Top-level keys
 
 Besides the managed pnpm settings (see "Managed settings" below), the config
-takes five keys. Any other key that is a pnpm 12 setting the plugin does not
+takes four keys. Any other key that is a pnpm 12 setting the plugin does not
 manage fails the build.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `name` | `string`, required | Identifier for the config dependency; tags runtime warnings as `[name]`. Conventionally the package's npm name. Never written to `pnpm-workspace.yaml` |
 | `catalogs` | `Record<string, CatalogDeclaration>`, required | The catalogs served to consumers, keyed by catalog name. Keep the literal inline |
-| `sync` | `SyncConfig` | Settings for `rolldown-pnpm-config sync`, which moves one catalog's entries for the workspace's own packages to their next release versions. CLI-only: never reaches `base` or the pnpmfile |
+| `sync` | `SyncConfig` | Settings for `rolldown-pnpm-config sync`, which moves the `source: "workspace"` entries of one or more catalogs to their packages' next release versions. Never reaches `base` or the pnpmfile; the build reads it only to refuse a workspace entry no pair owns |
 | `local` | object | Export-only overrides for `pnpm:export`. Ignored by the build and the pnpmfile |
-| `overridesFromCatalogs` | directive or array | Derive `overrides` from a catalog. Build-time only; `local` does not accept it |
 
 ### `catalogs`
 
-Each catalog is `{ exact?, packages: { <pkg>: spec } }`. A `spec` is a bare
+Each catalog is `{ exact?, families?, packages: { <pkg>: spec } }`. A `spec` is a bare
 dependency string (sourced from npm, no peer), or an object:
 
 | Spec field | Meaning |
 | --- | --- |
 | `dependency` | The value served under `catalog:<name>`: any specifier pnpm accepts (required in the object form) |
 | `peer` | The value served under the `<name>:peers` twin (colon-delimited), which exists only when at least one entry sets it. A string is hand-set; `{ value, strategy }` lets `upgrade` re-derive `value` from `dependency` by `strategy` (`"lock"`, `"lock-minor"` or `"interop"`). CLI-only strategy |
-| `source` | `"npm"` (default) or `"workspace"`: where `upgrade` and `sync` read the next version. `"workspace"` uses current manifest versions overlaid with pending changesets. CLI-only |
+| `source` | `"npm"` (default) or `"workspace"`: where the next version comes from, and so who moves the entry. `upgrade` moves npm entries; `sync` moves workspace entries, reading current manifest versions overlaid with pending changesets. A workspace entry in a catalog no `sync` pair owns fails the build |
 | `exact` | The entry's value in `<name>:exact`, or `false` to leave it out. Valid only when the catalog sets `exact: true`; a plain version is rejected where one derives from `dependency` |
 
 The keys `range`, an entry-level `strategy` and `source: "registry"` fail the
-build, naming `dependency`, `peer.strategy` and `"npm"` instead.
+build, naming `dependency`, `peer.strategy` and `"npm"` instead. The removed
+top-level `overridesFromCatalogs` also fails the build, naming `families`
+with `owners`, or `overrides`.
 
 Catalog field `exact: true` also emits `<name>:exact`: each dependency with its
 operator stripped (`^0.34.0` becomes `0.34.0`). Only one comparator (`^`, `~`,
 `>=`, `=` or none) on one version derives; any other dependency fails the build
 unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
-`:peers` and `:exact` twins are never declarations: neither directive nor
-`upgrade` accepts them as a catalog name.
+`:peers` and `:exact` twins are never declarations: neither
+`allowedVersionsFromCatalogs` nor `upgrade` accepts them as a catalog name.
+
+#### `families`
+
+Catalog field `families` is a list of locked release families over that
+catalog's entries:
+
+| Family field | Meaning |
+| --- | --- |
+| `name` | Required. Unique across the whole config, not per catalog; `upgrade --family <name>` selects by it |
+| `members` | Required list of exact entry names or globs (`effect`, `@effect/*`). A name that is no entry, or a glob matching none, fails the build |
+| `exclude` | List of names or globs removed from `members`; wins over `members` |
+| `owners` | List of package-name globs (`@acme/*`). Each adds `"<owner>><member>": "<version>"` to `overrides` for every member |
+
+Every member's `dependency` must be one exact version, and its `source` must
+not be `"workspace"`. A package belongs to at most one family. `members`,
+`exclude` and `owners` must be lists, never strings. An owner override pins
+regular dependency edges only: pnpm never applies it to a peer edge, and no
+family override is graph-wide. An authored `overrides` selector wins over a
+generated one. `upgrade --yes` and `--check` skip members unless
+`--family <name>` names their family; `--check` reports a newer member as
+informational. A family of one locks a standalone tool. Keep the lists
+literal: `upgrade --family` refuses a list it cannot read statically.
 
 ### `overrides` and `catalog`: two forms each
 
@@ -68,9 +91,9 @@ catalog: { entries: { effect: "^4.0.0" }, mode: "strict", unused: "prune" },
 | `catalog.unused` `prune` / `ignore` | `catalogPrune` `true` / `false` |
 
 `catalog` is the default catalog, not a shorthand: it ships as
-`catalogs.default`, with `overridesFromCatalogs` pinning (`catalog: "default"`),
-divergence warnings and `upgrade` discovery. The `:exact` and `:peers` variants
-need `catalogs.default`. A bare `local.catalog` replaces the managed default
+`catalogs.default`, with divergence warnings, `upgrade` discovery and a
+`sync` pair naming `default`. The `:exact` and `:peers` variants and
+`families` need `catalogs.default`. A bare `local.catalog` replaces the managed default
 catalog, like `local.catalogs.<name>`; a directive's `union`/`merge` lays its
 packages over the managed ones, `difference` removes the listed packages and
 `rewrite` drops the file's own entries. `local.catalog` beside a
@@ -89,37 +112,53 @@ export, preview and `sync --check`, the sub-key winning as pnpm reads it.
 ### `sync`
 
 Unknown keys are rejected, and `sync` with no block is a usage error (exit 64)
-when the CLI needs it. `sync.catalog` names the catalog that lists the
-members; `sync` moves its entries to the members' next release versions.
-`members.scope` and `members.exclude` match package names; an empty
-`members.scope` is a usage error (exit 64), and one that matches no workspace
-package fails membership as a `SyncWorkspaceError`. `members.packages` matches workspace-relative paths. A member counts when
+when the CLI needs it. `sync` takes its pairs in one of two forms, never
+both: `catalogs`, a non-empty list of `{ catalog, members }` pairs, or
+`catalog` with `members`, shorthand for a one-pair list. `sync` moves each
+pair's `source: "workspace"` entries to the members' next release versions
+and leaves npm entries to `upgrade`. Two pairs naming one catalog fail, and
+with more than one pair `commit.scope` is required. Every workspace entry's
+catalog needs a pair, or the build fails. `members.scope` and
+`members.exclude` match package names; an empty `members.scope` is a usage
+error (exit 64), and one that matches no workspace package, or a package two
+pairs' scopes both match, fails membership as a `SyncWorkspaceError`.
+`members.packages` matches workspace-relative paths. A member counts when
 its `publishConfig.access` is `"public"`; the plugin package is always
 excluded.
 
+```ts
+sync: {
+  catalogs: [
+    { catalog: "rspress", members: { scope: "rspress-plugin-*" } },
+    { catalog: "vitepress", members: { scope: "vitepress-plugin-*" } },
+  ],
+  commit: { scope: "pnpm-plugin-acme" },
+},
+```
+
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `catalog` | `string`, required | none | The catalog `sync` owns and rewrites |
-| `members` | object, required | none | Which workspace packages are synced |
+| `catalogs` | `{ catalog, members }[]`, non-empty | none | The sync pairs, one per catalog; `catalog` names a declared catalog (`"default"` for the default one) |
+| `catalog` | `string` | none | Shorthand: the one pair's catalog, beside `members` |
+| `members` | object | none | Which workspace packages a pair syncs (in each pair, or beside the shorthand `catalog`) |
 | `members.scope` | `string`, required | none | Package-name glob selecting members, e.g. `"@acme/*"` |
 | `members.packages` | `string[]` | every workspace package | Globs over workspace-relative paths (`"packages/*"`) narrowing discovery |
 | `members.exclude` | `string[]` | `[]` | Package names or globs over names left out of the scope |
-| `changeset` | object | see below | The running-list changeset |
-| `changeset.path` | `string` | `.changeset/catalog-sync.md` | Where the running list is written |
+| `changeset` | object | see below | The running-list changeset, shared by every pair |
+| `changeset.path` | `string` | `.changeset/catalog-sync.md` | Where the running list is written; moves are grouped under one heading per catalog |
 | `changeset.bump` | `"patch" \| "minor"` | `"patch"` | The plugin's bump in the running list |
 | `commit` | object | see below | The commit message `sync` writes |
-| `commit.scope` | `string` | the `catalog` name | Scope of `chore(<scope>): sync catalog to the next release versions` |
+| `commit.scope` | `string` | the catalog name with one pair; required with more | Scope of `chore(<scope>): sync catalog to the next release versions` (`catalogs` with more than one pair) |
 | `commit.messagePath` | `string` | `.changeset/catalog-sync.commit.txt` | Where the message file is written |
 | `floors` | `boolean` | `false` | Manage breaking-floor changesets (`.changeset/breaking-floor-*.md`). `sync --check` reports a `floors` section when they differ from the release plan; a write-mode `sync` raises them (writes or deletes the files) before reading the plan |
 | `local` | object | see below | The `sync --local` gate |
 | `local.pnpmfile` | `string` | `dist/prod/npm/pkg/pnpmfile.mjs` | The built pnpmfile `--local` imports, relative to the plugin package |
-| `local.catalogs` | `string[]` | every served catalog except `<catalog>`, `<catalog>:peers` and `<catalog>:exact` | The catalogs `--local` compares with `pnpm-workspace.yaml` |
+| `local.catalogs` | `string[]` | every served catalog except each synced catalog and its `:peers` and `:exact` twins | The catalogs `--local` compares with `pnpm-workspace.yaml` |
 
 ### `local`
 
 Export-only (`export` and `preview`). Typed as `localPatchesDir` plus any
-managed setting, `catalogs` included (not `name`, `local`,
-`overridesFromCatalogs` or `sync`). A value is a bare value, which replaces
+managed setting, `catalogs` included (not `name`, `local` or `sync`). A value is a bare value, which replaces
 the generated one, or a `LocalDirective` (see below). Only managed settings
 reach `pnpm-workspace.yaml`: `localPatchesDir` steers patch discovery and is
 never written, and any other key that is not a setting is ignored.
@@ -129,24 +168,6 @@ never written, and any other key that is not a setting is ignored.
 | `local.localPatchesDir` | Root searched for distributed patches. Default `public/patches/` beside the build file. The local-only `patches/` folder detection is independent |
 | `local.catalogs` | Replaces the managed `catalogs` map before it is overlaid on the file; the overlay then replaces each catalog it names and keeps the file's other catalogs |
 | `local.<setting>` | A managed setting's override; see "Value forms" |
-
-### `overridesFromCatalogs`
-
-One directive or an array. Pins every selected member of a catalog to its exact
-catalog version across the whole consumer graph, merged under `overrides` at
-build time. An authored `overrides` entry wins on a selector clash. A pinned
-member's catalog value is frozen to the pinned version in the shipped output;
-the authored range stays what `upgrade` rewrites.
-
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `catalog` | required | The catalog whose members are pinned |
-| `include` | every member | Names or globs (`@effect/*`) to pin; the rest are skipped. Empty list is rejected |
-| `exclude` | none | Names or globs left out; wins over `include` |
-| `scope` | `"line"` | `"line"` selects `name@^X.0.0` (the member's release line); `"any"` emits the bare name, pinning every request |
-
-Every `include` or `exclude` entry must match a member, or the build throws.
-Prerelease and compound-range members are skipped rather than widened.
 
 ## Value forms
 
@@ -201,7 +222,7 @@ A directive is recognized only when its keys are a non-empty subset of
 | Setting | Extra shape |
 | --- | --- |
 | `publicHoistPattern` | Wrapped form adds `excludeByRepo: { [consumingRepoName]: patterns[] }`. The key is the consuming repo's root `package.json` name; its patterns are dropped from the merged list in that repo only |
-| `overrides` | A flat `Record<string, string>` or `{ rules, unused }` (see "`overrides` and `catalog`: two forms each"). Fed by `overridesFromCatalogs`; setting only the directive still creates `overrides` |
+| `overrides` | A flat `Record<string, string>` or `{ rules, unused }` (see "`overrides` and `catalog`: two forms each"). Fed by the catalogs' `families` owners; a family with owners still creates `overrides` when none is authored |
 | `catalog` | A flat map or `{ entries, mode, defaultSaveTarget, unused }`, folded into `catalogs.default` at build time; never in the shipped payload |
 | `peerDependencyRules` | Adds `allowedVersionsFromCatalogs` beside `allowedVersions`, `ignoreMissing`, `allowAny` (see below) |
 | `patchedDependencies` | Also accepts `{ strategy: "rewrite" }`, the default when `public/patches/` has files: discovers patches and rewrites their paths to `node_modules/.pnpm-config/<name>/` |
