@@ -71,8 +71,9 @@ describe("family overrides under a real install", () => {
 		expect(snapshotOf(lock, "own")).toMatch(/is-number: 6\.0\.0/);
 		// The importer's own catalog edge is the member's version.
 		expect(lock).toMatch(/is-number:\s+specifier: catalog:fam\s+version: 6\.0\.0/);
-		// An owner's peer edge is not rewritten: it resolves the consumer's copy.
-		expect(snapshotOf(lock, "peerer")).toMatch(/is-number: 6\.0\.0/);
+		// No peer assertion here: the consumer's copy is the pinned 6.0.0 too, so
+		// it could not tell a rewritten peer edge from one left alone. The next
+		// case, with a direct 7.0.0, is the one that does.
 	}, 180_000);
 
 	it("pins only the owner's dependency edge, not a non-owner or a peer edge", async () => {
@@ -80,9 +81,18 @@ describe("family overrides under a real install", () => {
 		expect(status, output).toBe(0);
 		// The owner is pinned to 6.0.0 although 7.0.0 is already in the graph...
 		expect(snapshotOf(lock, "own")).toMatch(/is-number: 6\.0\.0/);
-		// ...a non-owner is not pinned: it takes the newest satisfying version...
+		// ...a non-owner is not pinned: it takes 7.0.0, not the pin...
 		expect(snapshotOf(lock, "other")).toMatch(/is-number: 7\.0\.0/);
 		// The override would say 6.0.0; the peer takes the consumer's 7.0.0 instead.
 		expect(snapshotOf(lock, "peerer")).toMatch(/is-number: 7\.0\.0/);
+	}, 180_000);
+
+	// pnpm matches a glob parent selector against the parent's name, so an owner
+	// glob is written into the override as authored, never expanded.
+	it("pins the dependency edge of an owner a glob matches, and not of a name it misses", async () => {
+		const { status, output, lock } = await install(["ow*"], "7.0.0");
+		expect(status, output).toBe(0);
+		expect(snapshotOf(lock, "own")).toMatch(/is-number: 6\.0\.0/);
+		expect(snapshotOf(lock, "other")).toMatch(/is-number: 7\.0\.0/);
 	}, 180_000);
 });

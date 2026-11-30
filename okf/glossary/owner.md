@@ -6,17 +6,15 @@ status: draft
 resource: ../../package/src/plugin/families.ts
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:30:13Z
+  at: 2026-11-30T23:49:31Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
   - id: install-test
     resource: ../../package/__test__/integration/families-install.int.test.ts
-  - id: glob-scratch
-    resource: scratch pnpm 12.24 workspace, run 2026-11-30
 x-okfit-integrity:
   generated:
-    body: 0934c44471b1cc5a
+    body: b2e99b75b9f462f2
 ---
 
 # owner
@@ -28,7 +26,8 @@ entries, `sync` workspace ones).
 
 For each owner and each member, the build emits one pnpm override,
 `"<owner>><member>": "<member's exact version>"`, written with the glob as
-authored (pnpm 12.24 accepts a glob parent selector).[^families][^glob-scratch] It pins the
+authored (pnpm 12.24 accepts a glob parent selector: `ow*` pins `own` and
+leaves `other`).[^families][^install-test] It pins the
 edges from packages matching the owner into the member, and nothing else:
 
 - **Dependency edges only.** pnpm never applies such an override to a peer
@@ -46,4 +45,3 @@ one with the same spelling. See
 
 [^families]: `package/src/plugin/families.ts`
 [^install-test]: `package/__test__/integration/families-install.int.test.ts`
-[^glob-scratch]: scratch pnpm 12.24 workspace, run 2026-11-30

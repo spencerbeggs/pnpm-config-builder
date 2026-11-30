@@ -9,7 +9,7 @@ tags:
   - release
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:30:13Z
+  at: 2026-11-30T23:49:31Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
@@ -19,8 +19,6 @@ sources:
     resource: ../../package/src/plugin/freeze.ts
   - id: install-test
     resource: ../../package/__test__/integration/families-install.int.test.ts
-  - id: glob-scratch
-    resource: scratch pnpm 12.24 workspace, run 2026-11-30
   - id: families-test
     resource: ../../package/__test__/plugin/families.test.ts
   - id: upgrade-families
@@ -33,7 +31,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: ee6ee9e5a95713f8
+    body: ed816848071fbee2
 ---
 
 # A catalog declares locked families whose overrides are scoped to their owners
@@ -60,9 +58,10 @@ Two pnpm 12.24 facts were measured in a real install:
   `own>is-number: 6.0.0` rewrote `own`'s declared peer range, but `own`
   still resolved the consumer's `is-number@7.0.0` and printed a peer
   warning. A regular dependency edge (`dep>is-number`) was pinned.[^install-test]
-- **pnpm accepts a glob parent selector.** `own-*>is-number` and
-  `@own/*>is-number` pinned the matching edges and left non-matching
-  controls untouched.[^glob-scratch]
+- **pnpm accepts a glob parent selector.** An owner of `ow*` pinned the
+  `own` edge to the member's version and left `other`, which the glob
+  misses, on the consumer's 7.0.0; with the owner removed the `own` edge
+  takes 7.0.0 too.[^install-test]
 
 ## Decision
 
@@ -167,5 +166,4 @@ owners? }`, resolved at build time by `resolveFamilies`:[^families][^catalogs]
 [^install-test]: `package/__test__/integration/families-install.int.test.ts`
 [^upgrade-families]: `package/__test__/cli/upgrade-families.int.test.ts`
 [^plan]: `package/src/cli/plan.ts`
-[^glob-scratch]: scratch pnpm 12.24 workspace, run 2026-11-30
 [^owner]: conversation with the repository owner
