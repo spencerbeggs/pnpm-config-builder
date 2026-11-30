@@ -78,6 +78,9 @@ function exactVersionOf(dependency: string): string | null {
 export function resolveFamilies(catalogs: Readonly<Record<string, CatalogDeclaration>>): FamilyResolution {
 	const members = new Map<string, { catalog: string; family: string; version: string }>();
 	const overrides: Record<string, string> = {};
+	// Names are unique across the config, not per catalog: `upgrade --family`
+	// selects by name alone.
+	const names = new Map<string, string>();
 	for (const [catalog, decl] of Object.entries(catalogs)) {
 		// Non-declaration siblings are normalizeCatalogs' to ignore.
 		if (typeof decl !== "object" || decl === null || typeof decl.packages !== "object" || decl.packages === null) {
@@ -86,15 +89,25 @@ export function resolveFamilies(catalogs: Readonly<Record<string, CatalogDeclara
 		if (decl.families === undefined) continue;
 		if (!Array.isArray(decl.families)) throw new Error(`catalogs: families of catalog "${catalog}" is not a list`);
 		const entries = Object.keys(decl.packages);
-		const names = new Set<string>();
 		for (const family of decl.families as readonly CatalogFamily[]) {
 			const at = `catalogs: family "${family?.name}" in catalog "${catalog}"`;
 			if (typeof family?.name !== "string" || family.name === "") {
 				throw new Error(`catalogs: a family in catalog "${catalog}" has no name`);
 			}
-			if (names.has(family.name)) throw new Error(`${at}: family "${family.name}" is declared twice`);
-			names.add(family.name);
-			if (!Array.isArray(family.members)) throw new Error(`${at}: members is not a list`);
+			const declaredIn = names.get(family.name);
+			if (declaredIn === catalog) throw new Error(`${at}: family "${family.name}" is declared twice`);
+			if (declaredIn !== undefined) {
+				throw new Error(
+					`catalogs: family "${family.name}" is declared in catalog "${declaredIn}" and catalog "${catalog}"; a family name is unique across the config`,
+				);
+			}
+			names.set(family.name, catalog);
+			// A string here would be iterated character by character: an `owners`
+			// of "own-*" would emit `*>member`, a graph-wide pin.
+			for (const key of ["members", "exclude", "owners"] as const) {
+				if (key !== "members" && family[key] === undefined) continue;
+				if (!Array.isArray(family[key])) throw new Error(`${at}: ${key} is not a list`);
+			}
 			const excluded = select(family.exclude ?? [], entries, catalog, at, "exclude");
 			const chosen = [...select(family.members, entries, catalog, at, "member")].filter((name) => !excluded.has(name));
 			if (chosen.length === 0) throw new Error(`${at}: the family has no members once exclude applies`);

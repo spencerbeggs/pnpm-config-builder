@@ -110,7 +110,7 @@ export interface CatalogDeclaration {
  * @public
  */
 export interface CatalogFamily {
-	/** The family's name, unique within its catalog; `upgrade --family` selects by it. */
+	/** The family's name, unique across every catalog in the config; `upgrade --family` selects by it. */
 	readonly name: string;
 	/** Exact entry names or globs over this catalog's entries (`effect`, `@effect/*`). */
 	readonly members: readonly string[];

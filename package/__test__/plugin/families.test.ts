@@ -69,6 +69,27 @@ describe("resolveFamilies", () => {
 		).toThrow(/family "effect" is declared twice/);
 	});
 
+	it("a family name repeated across catalogs fails", () => {
+		expect(() =>
+			resolveFamilies({
+				a: { packages: { x: "1.0.0" }, families: [{ name: "f", members: ["x"] }] },
+				b: { packages: { y: "1.0.0" }, families: [{ name: "f", members: ["y"] }] },
+			}),
+		).toThrow(/family "f".*catalog "a".*catalog "b"/);
+	});
+
+	it("a string owners fails instead of emitting one override per character", () => {
+		expect(() =>
+			resolveFamilies(effected([{ name: "effect", members: ["effect"], owners: "own-*" as never }])),
+		).toThrow(/family "effect" in catalog "effected": owners is not a list/);
+	});
+
+	it("a string exclude fails", () => {
+		expect(() =>
+			resolveFamilies(effected([{ name: "effect", members: ["effect"], exclude: "effect" as never }])),
+		).toThrow(/family "effect" in catalog "effected": exclude is not a list/);
+	});
+
 	it("a family whose exclude removes every member fails", () => {
 		expect(() => resolveFamilies(effected([{ name: "effect", members: ["effect"], exclude: ["effect"] }]))).toThrow(
 			/no members/,
