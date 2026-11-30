@@ -29,7 +29,6 @@ const item = (pkg: string, candidates: readonly Candidate[]): WalkItem => ({
 	candidates,
 	upToDate: candidates.length === 1,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 });
 

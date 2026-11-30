@@ -158,6 +158,28 @@ export const plugin = PnpmConfigPlugin({
 		}).pipe(provideNodeFs),
 	);
 
+	it.effect("skips a peer with no string literal under --yes, writing nothing", () =>
+		Effect.gen(function* () {
+			const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+const V = "^4.0.0";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: { silk: { packages: {
+  typescript: { dependency: "^5.9.0", peer: { value: \`^5.9.0\`, strategy: "lock-minor" } },
+  vitest: { dependency: "^4.0.0", peer: { value: V, strategy: "lock-minor" } },
+ } } },
+});
+`;
+			const file = writeTmpConfig(SOURCE);
+			const resolver = makeStubResolver({ versions: { typescript: ["5.9.0", "5.9.3"], vitest: ["4.0.0", "4.2.3"] } });
+			const result = yield* runUpgrade({ file, resolver });
+			// A rewrite would need the peer's literal; without one, nothing is inserted beside it.
+			expect(readFileSync(file, "utf8")).toBe(SOURCE);
+			expect(result.updated).toBe(0);
+			expect(result.skipped).toEqual(["silk.typescript", "silk.vitest"]);
+		}).pipe(provideNodeFs),
+	);
+
 	it.effect("skips an entry still written in the old shape under --yes, writing nothing", () =>
 		Effect.gen(function* () {
 			const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";

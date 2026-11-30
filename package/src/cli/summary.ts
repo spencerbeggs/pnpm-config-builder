@@ -27,7 +27,6 @@ export function summaryDoc(
 	let toUpdate = 0;
 	let major = 0;
 	let resync = 0;
-	let materialize = 0;
 	let upToDate = 0;
 
 	// The same geometry as the interactive table, so the summary mirrors it.
@@ -57,23 +56,15 @@ export function summaryDoc(
 		if (chosen.kind !== "keep") {
 			toUpdate++;
 			if (chosen.isMajor) major++;
-			if (!entry.peer && entry.strategy && chosen.peerRange) {
-				materialize++;
-			}
 		} else if (entry.peer && item.driftPeer) {
 			resync++;
-		} else if (!entry.peer && item.materializePeer) {
-			materialize++;
 		} else {
 			upToDate++;
 		}
 	}
 	lines.push(
 		row(" ", 0, [
-			tone(
-				`${toUpdate} to update · ${major} major · ${resync} resync · ${materialize} new peer · ${upToDate} up to date`,
-				"unchanged",
-			),
+			tone(`${toUpdate} to update · ${major} major · ${resync} resync · ${upToDate} up to date`, "unchanged"),
 		]),
 	);
 	if (interop) {

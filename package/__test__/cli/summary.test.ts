@@ -24,7 +24,6 @@ const item = (e: CatalogEntry, over: Partial<WalkItem> = {}): WalkItem => ({
 	candidates: [],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 	...over,
 });
@@ -68,20 +67,6 @@ describe("summaryDoc", () => {
 		expect(out).toContain("typescript");
 		expect(out).toContain("● ^5.9.3");
 		expect(out).toContain("1 to update");
-	});
-
-	it("reports a materialized peer on keep when strategy-without-peer", () => {
-		const e = entry({ strategy: "lock-minor" }); // no peer
-		const d: Decision = {
-			item: item(e, {
-				materializePeer: "^5.9.0",
-				candidates: [cand({ kind: "keep", range: "^5.9.0", version: "5.9.0", isMajor: false })],
-			}),
-			chosen: cand({ kind: "keep", range: "^5.9.0", version: "5.9.0", isMajor: false }),
-		};
-		const out = plainText(summaryDoc([d]));
-		expect(out).toContain("│ ^5.9.0");
-		expect(out).toContain("1 new peer");
 	});
 
 	it("renders resync and tallies keep+driftPeer as 1 resync, peer shown via the separator", () => {

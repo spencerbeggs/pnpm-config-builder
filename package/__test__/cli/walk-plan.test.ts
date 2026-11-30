@@ -48,16 +48,4 @@ describe("buildWalkItems", () => {
 			expect(zod.driftPeer).toBeNull();
 		}),
 	);
-
-	it.effect("computes materializePeer and marks the item actionable for strategy-without-peer", () =>
-		Effect.gen(function* () {
-			const items = yield* run(
-				[entry({ pkg: "ts", currentRange: "^5.9.0", rangeSpan: [0, 8], strategy: "lock-minor" })], // no peer
-				{ ts: ["5.9.0"] }, // already newest → only keep candidate
-			);
-			const it0 = items[0];
-			expect(it0.materializePeer).toBe("^5.9.0"); // lock-minor of 5.9.0
-			expect(it0.upToDate).toBe(false); // actionable because there is a peer to materialize
-		}),
-	);
 });

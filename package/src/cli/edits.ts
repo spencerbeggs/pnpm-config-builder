@@ -2,36 +2,22 @@ import type { CatalogEntry, PlannedEdit } from "./types.js";
 import { versionKeyOf } from "./version-key.js";
 import type { Decision } from "./walk-types.js";
 
-/**
- * The text that inserts a peer after an entry's dependency literal: a
- * `{ value, strategy }` peer when the entry carries a strategy, so the
- * strategy keeps deriving it, and a hand-set string otherwise.
- *
- * @internal
- */
-export function peerInsertText(entry: CatalogEntry, value: string): string {
-	return entry.strategy === undefined
-		? `, peer: ${JSON.stringify(value)}`
-		: `, peer: { value: ${JSON.stringify(value)}, strategy: ${JSON.stringify(entry.strategy)} }`;
-}
-
 /** The span-edit constructors for one catalog entry. @internal */
 export interface EntryEdits {
 	/** Rewrite the dependency literal. */
 	readonly range: (value: string) => PlannedEdit;
 	/**
-	 * Set the peer: rewrite the existing literal (an object peer's `value`), or
-	 * insert a peer after the dependency, as `{ value, strategy }` when the entry
-	 * carries a strategy so the strategy keeps deriving it.
+	 * Rewrite the peer literal (an object peer's `value`), or `undefined` when
+	 * the entry declares no peer: a peer is never inserted, since discovery only
+	 * reports a strategy read from an object peer whose `value` it found.
 	 */
-	readonly setPeer: (value: string) => PlannedEdit;
+	readonly setPeer: ((value: string) => PlannedEdit) | undefined;
 }
 
 /**
  * The edit constructors for one entry, each tagged with the entry's package
  * and route-aware version key so `validateEdits` can check it against the
- * registry before it is written. The single place that knows the insertion
- * syntax and the key routing — both the interactive and the `--yes` paths
+ * registry before it is written. The single place that knows the key routing — both the interactive and the `--yes` paths
  * build their edits through it.
  *
  * @internal
@@ -39,20 +25,13 @@ export interface EntryEdits {
 export function entryEdits(entry: CatalogEntry): EntryEdits {
 	const pkg = entry.pkg;
 	const versionKey = versionKeyOf(entry);
-	const insertAt = entry.rangeSpan[1];
+	const peer = entry.peer;
 	return {
 		range: (value) => ({ span: entry.rangeSpan, text: JSON.stringify(value), pkg, versionKey, kind: "range", value }),
-		setPeer: (value) =>
-			entry.peer
-				? { span: entry.peer.span, text: JSON.stringify(value), pkg, versionKey, kind: "peer", value }
-				: {
-						span: [insertAt, insertAt],
-						text: peerInsertText(entry, value),
-						pkg,
-						versionKey,
-						kind: "peer",
-						value,
-					},
+		setPeer:
+			peer === undefined
+				? undefined
+				: (value) => ({ span: peer.span, text: JSON.stringify(value), pkg, versionKey, kind: "peer", value }),
 	};
 }
 
@@ -75,13 +54,10 @@ export function buildEdits(decisions: readonly Decision[]): PlannedEdit[] {
 
 		if (chosen.kind !== "keep") {
 			edits.push(range(chosen.range));
-			// A recomputed peer is only carried by strategy entries; without a
-			// strategy there is nothing to materialize.
-			if (chosen.peerRange && (entry.peer || entry.strategy)) edits.push(setPeer(chosen.peerRange));
-		} else if (entry.peer && item.driftPeer) {
+			// A recomputed peer is only carried by strategy entries, which always declare one.
+			if (chosen.peerRange && setPeer) edits.push(setPeer(chosen.peerRange));
+		} else if (setPeer && item.driftPeer) {
 			edits.push(setPeer(item.driftPeer));
-		} else if (!entry.peer && item.materializePeer) {
-			edits.push(setPeer(item.materializePeer));
 		}
 	}
 	return edits;

@@ -93,6 +93,20 @@ PnpmConfigPlugin({ name: "@test/cfg", catalogs: { c: { packages: {
 		expect(src.slice(a?.peer?.span[0], a?.peer?.span[1])).toBe('"^1.0.0"');
 	});
 
+	it("skips an entry whose peer has no string literal, so its strategy never reaches upgrade alone", () => {
+		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+const V = "^4.0.0";
+PnpmConfigPlugin({ name: "@test/cfg", catalogs: { c: { packages: {
+ typescript: { dependency: "^5.9.0", peer: { value: \`^5.9.0\`, strategy: "lock-minor" } },
+ vitest: { dependency: "^4.0.0", peer: { value: V, strategy: "lock-minor" } },
+ zod: { dependency: "^3.0.0", peer: V },
+ ok: { dependency: "^1.0.0", peer: { value: "^1.0.0", strategy: "lock-minor" } },
+} } } });`;
+		const { entries, skipped } = discoverCatalogEntries(src, "c.ts");
+		expect(entries.map((e) => e.pkg)).toEqual(["ok"]);
+		expect(skipped).toEqual(["c.typescript", "c.vitest", "c.zod"]);
+	});
+
 	it("skips an entry still written with range", () => {
 		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 PnpmConfigPlugin({ name: "@test/cfg", catalogs: { c: { packages: { a: { range: "^1.2.0" } } } } });`;

@@ -117,7 +117,7 @@ export interface CheckDriftRow {
 	readonly catalog: string;
 	readonly pkg: string;
 	readonly from: string;
-	/** The new range, absent for a peer-only resync/materialize (the range itself is unchanged). */
+	/** The new range, absent for a peer-only resync (the range itself is unchanged). */
 	readonly to?: string;
 	readonly source: VersionSource;
 }
@@ -387,8 +387,8 @@ export function resolveProgress(
  * recomputed peer literal), and write the file. Never selects a major bump.
  *
  * A package whose version list gates to empty (fetch failure / fully age-gated)
- * is treated as a skip, except that a strategy entry can still resync or
- * materialize its managed peer offline from the current range.
+ * is treated as a skip, except that a strategy entry can still resync its
+ * managed peer offline from the current range.
  *
  * This path runs UNATTENDED (`--yes`, i.e. CI), so it fails hard rather than
  * degrading: any peer-strategy warning, any planned edit no published
@@ -467,25 +467,18 @@ export function runUpgrade(opts: {
 			const { range, setPeer } = entryEdits(entry);
 
 			// Derive the entry's peer ONCE, up front, so the incompatibility warning is
-			// collected wherever the entry lands below — range bump, offline resync, or
-			// materialize — not only on the peer-only paths. A derivation FAILURE stays a
+			// collected wherever the entry lands below — range bump or offline resync —
+			// not only on the peer-only path. A derivation FAILURE stays a
 			// silent skip (the entry simply gets no peer edit); only a WARNING is fatal.
 			const derived = entry.strategy
 				? yield* derivePeerRange(entry.currentRange, entry.strategy).pipe(Effect.orElseSucceed(() => null))
 				: null;
 			if (derived?.warning) warnings.push(`${entry.pkg}: ${derived.warning.message}`);
-			// The peer-only fallbacks when the range itself does not move: an existing
-			// literal that drifted from the strategy is resynced; a strategy entry with
-			// no literal yet gets one materialized from the current range (parity with
-			// the interactive walk). Both work offline from the current range.
+			// The peer-only fallback when the range itself does not move: an existing
+			// literal that drifted from the strategy is resynced, offline from the
+			// current range (parity with the interactive walk).
 			const peerOnly =
-				derived === null
-					? null
-					: entry.peer
-						? derived.range === entry.peer.value
-							? null
-							: derived.range
-						: derived.range;
+				derived === null || setPeer === undefined || derived.range === entry.peer?.value ? null : derived.range;
 
 			const candidates =
 				versions.length === 0 ? [] : yield* planEntry(entry, versions).pipe(Effect.orElseSucceed(() => []));
@@ -493,8 +486,8 @@ export function runUpgrade(opts: {
 			if (pick) {
 				edits.push(range(pick.range));
 				markChanged(entry, pick.range);
-				if (pick.peerRange) edits.push(setPeer(pick.peerRange));
-			} else if (peerOnly !== null) {
+				if (pick.peerRange && setPeer) edits.push(setPeer(pick.peerRange));
+			} else if (peerOnly !== null && setPeer) {
 				edits.push(setPeer(peerOnly));
 				markChanged(entry);
 			} else if (versions.length === 0) {
@@ -578,13 +571,10 @@ export function runUpgrade(opts: {
 	});
 }
 
-/** Count the decisions that actually change the file (a bump, a peer resync, or a materialize). @internal */
+/** Count the decisions that actually change the file (a bump or a peer resync). @internal */
 export function countChangedDecisions(decisions: readonly Decision[]): number {
 	return decisions.filter(
-		(d) =>
-			d.chosen.kind !== "keep" ||
-			(d.item.entry.peer !== undefined && d.item.driftPeer !== null) ||
-			(d.item.entry.peer === undefined && d.item.materializePeer !== null),
+		(d) => d.chosen.kind !== "keep" || (d.item.entry.peer !== undefined && d.item.driftPeer !== null),
 	).length;
 }
 
@@ -670,7 +660,7 @@ export function projectDecisions(items: readonly WalkItem[], full: boolean): Dec
 			out.push({ item: i, chosen: pick });
 			continue;
 		}
-		if (i.driftPeer !== null || i.materializePeer !== null) {
+		if (i.driftPeer !== null) {
 			const keep = i.candidates.find((c) => c.kind === "keep");
 			if (keep) {
 				out.push({ item: i, chosen: keep });

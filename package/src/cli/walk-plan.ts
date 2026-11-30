@@ -10,8 +10,7 @@ import type { WalkItem } from "./walk-types.js";
 /**
  * Build the interactive walk items: for each entry, its candidate list (from
  * planEntry against the resolved versions), an up-to-date flag (only the keep
- * candidate remains), any peer drift resync target, any peer to materialize,
- * and any strategy/prerelease incompatibility warning.
+ * candidate remains), any peer drift resync target, and any strategy/prerelease incompatibility warning.
  *
  * @internal
  */
@@ -28,14 +27,11 @@ export function buildWalkItems(
 			const candidates = yield* planEntry(entry, [...versions]);
 			const driftPeer = yield* detectPeerDrift(entry);
 			let peerWarning: PeerWarning | null = null;
-			let materializePeer: string | null = null;
 			if (entry.strategy && entry.strategy !== "interop") {
-				const derived = yield* derivePeerRange(entry.currentRange, entry.strategy);
-				peerWarning = derived.warning;
-				if (!entry.peer) materializePeer = derived.range;
+				peerWarning = (yield* derivePeerRange(entry.currentRange, entry.strategy)).warning;
 			}
-			const upToDate = candidates.length === 1 && driftPeer === null && materializePeer === null;
-			items.push({ entry, candidates, upToDate, driftPeer, materializePeer, peerWarning });
+			const upToDate = candidates.length === 1 && driftPeer === null;
+			items.push({ entry, candidates, upToDate, driftPeer, peerWarning });
 		}
 		return items;
 	});

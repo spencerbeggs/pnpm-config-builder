@@ -27,7 +27,8 @@ function operatorOf(range: string): "^" | "~" | "" {
  * literal yields a CatalogEntry with byte-offset spans, reading `peer` as a
  * hand-set string or as `{ value, strategy }` (the span then covers `value`
  * alone) and the entry's `source`; anything else (computed value, complex
- * range, an entry still written with `range`) is reported in `skipped` as
+ * range, a peer with no string literal, an entry still written with `range`)
+ * is reported in `skipped` as
  * `<catalog>.<pkg>` and never throws.
  * `catalogs` names every declared catalog in source order, including one
  * that yields no entries, so `--catalog` can tell an empty catalog from a
@@ -87,6 +88,13 @@ export function discoverCatalogEntries(
 					if (s?.type === "Literal" && (s.value === "lock" || s.value === "lock-minor" || s.value === "interop")) {
 						strategy = s.value as PeerStrategy;
 					}
+				}
+				// A peer with no string literal to read (a template literal, an
+				// identifier) cannot be rewritten in place, and its strategy must not
+				// reach upgrade without it, so the entry is skipped whole.
+				if (p !== undefined && peerNode === undefined) {
+					skippedRefs.push({ catalog, pkg });
+					continue;
 				}
 				const src = prop(value, "source");
 				if (src?.type === "Literal" && (src.value === "npm" || src.value === "workspace")) {

@@ -129,8 +129,8 @@ export function tableDecisions(state: TableState, items: readonly WalkItem[]): D
 /**
  * The peer range that would be written for a row's currently chosen candidate.
  * Non-keep candidates carry their own recomputed `peerRange`; keep reuses
- * whichever peer source the item already resolved (a drift resync, a
- * materialize target, or the entry's existing literal), falling back to an
+ * whichever peer source the item already resolved (a drift resync or the
+ * entry's existing literal), falling back to an
  * em dash placeholder when none applies.
  *
  * @internal
@@ -138,7 +138,6 @@ export function tableDecisions(state: TableState, items: readonly WalkItem[]): D
 export function peerFor(item: WalkItem, chosen: Candidate): string {
 	if (chosen.kind !== "keep") return chosen.peerRange ?? "—";
 	if (item.driftPeer) return item.driftPeer;
-	if (item.materializePeer) return item.materializePeer;
 	return item.entry.peer?.value ?? "—";
 }
 
