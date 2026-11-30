@@ -118,6 +118,57 @@ function removedEntryKey(catalogs: Record<string, CatalogDeclaration>): string |
 	return undefined;
 }
 
+/** The keys each level of a catalog declaration reads; any other key fails the build. */
+const DECLARATION_KEYS = ["packages", "exact", "families"] as const;
+const ENTRY_KEYS = ["dependency", "peer", "source", "exact"] as const;
+const PEER_KEYS = ["value", "strategy"] as const;
+const FAMILY_KEYS = ["name", "members", "exclude", "owners"] as const;
+
+/** The first own key of `value` outside `known`, as a message naming it, where it sits and the keys to write instead. */
+function unknownKeyIn(value: object, known: readonly string[], at: string): string | undefined {
+	const key = Object.keys(value).find((name) => !known.includes(name));
+	if (key === undefined) return undefined;
+	const near = Fmt.suggest(key, known);
+	const hint = near.length > 0 ? `did you mean ${near.map((name) => `"${name}"`).join(" or ")}? ` : "";
+	return `${at} sets unknown key "${key}": ${hint}(valid keys: ${known.join(", ")})`;
+}
+
+/**
+ * The first key a catalog declaration, entry, object peer or family does not
+ * read, as a message naming the key, where it sits and the nearest valid key,
+ * or `undefined` when every key is known. Runs after {@link removedEntryKey},
+ * so a key an earlier release read keeps its own message. A key the build
+ * ignored would ship an entry the author did not write: `soruce: "workspace"`
+ * would serve an npm entry, and a peer's `stratgy` a hand-set value.
+ */
+function unknownCatalogKey(catalogs: Record<string, CatalogDeclaration>): string | undefined {
+	if (!Predicate.isObject(catalogs)) return undefined;
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (!Predicate.isObject(decl) || !Predicate.isObject(decl.packages)) continue;
+		const inDecl = unknownKeyIn(decl, DECLARATION_KEYS, `catalogs: catalog "${catalog}"`);
+		if (inDecl !== undefined) return inDecl;
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (!Predicate.isObject(spec)) continue;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}"`;
+			const inEntry = unknownKeyIn(spec, ENTRY_KEYS, at);
+			if (inEntry !== undefined) return inEntry;
+			const { peer } = spec as { readonly peer?: unknown };
+			const inPeer = Predicate.isObject(peer) ? unknownKeyIn(peer, PEER_KEYS, `${at}, in its peer,`) : undefined;
+			if (inPeer !== undefined) return inPeer;
+		}
+		// A malformed `families` fails in resolveFamilies, which names the shape.
+		if (!Array.isArray(decl.families)) continue;
+		for (const family of decl.families as readonly unknown[]) {
+			if (!Predicate.isObject(family)) continue;
+			const { name } = family as { readonly name?: unknown };
+			const inFamily = unknownKeyIn(family, FAMILY_KEYS, `catalogs: family "${String(name)}" in catalog "${catalog}"`);
+			if (inFamily !== undefined) return inFamily;
+		}
+	}
+	return undefined;
+}
+
 /**
  * The first `source: "workspace"` entry in a catalog no sync pair owns, as a
  * message naming the entry, its catalog and the pair to add, or `undefined`
@@ -182,6 +233,8 @@ export function freeze(
 		}
 		const removed = removedEntryKey(config.catalogs);
 		if (removed !== undefined) return yield* Effect.fail(new ConfigError({ message: removed }));
+		const unknown = unknownCatalogKey(config.catalogs);
+		if (unknown !== undefined) return yield* Effect.fail(new ConfigError({ message: unknown }));
 		const base: Base = {};
 		const manifest: Manifest = {};
 		// catalogs is always present and special: normalize the inline declarations into

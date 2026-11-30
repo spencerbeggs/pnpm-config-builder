@@ -576,6 +576,68 @@ describe("freeze on the catalog entry shape", () => {
 		}),
 	);
 
+	it.effect("refuses an unknown entry key, naming it, its entry and catalog, and the nearest key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.2.0", soruce: "workspace" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"soruce"');
+			expect(error.message).toContain('"a" in catalog "c"');
+			expect(error.message).toContain('did you mean "source"');
+		}),
+	);
+
+	it.effect("refuses an unknown object peer key, naming the nearest key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(withEntry({ dependency: "^1.2.0", peer: { value: "^1.2.0", stratgy: "lock" } })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"stratgy"');
+			expect(error.message).toContain('"a" in catalog "c"');
+			expect(error.message).toContain('did you mean "strategy"');
+		}),
+	);
+
+	it.effect("refuses an unknown family key, naming the family and catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: {
+						c: { packages: { a: "1.0.0" }, families: [{ name: "f", members: ["a"], owner: ["x"] }] },
+					},
+				} as unknown as Parameters<typeof freeze>[0]),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"owner"');
+			expect(error.message).toContain('family "f" in catalog "c"');
+			expect(error.message).toContain('did you mean "owners"');
+		}),
+	);
+
+	it.effect("refuses an unknown catalog declaration key, listing the valid keys when none is near", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: { c: { packages: { a: "1.0.0" }, lockedFamilies: [] } },
+				} as unknown as Parameters<typeof freeze>[0]),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"lockedFamilies"');
+			expect(error.message).toContain('catalog "c"');
+			expect(error.message).toContain("packages, exact, families");
+		}),
+	);
+
+	it.effect("reports a removed key with its own message, not as an unknown key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ range: "^1.0.0", soruce: "npm" })));
+			expect(error.message).toMatch(/range.*dependency/);
+			expect(error.message).not.toContain("soruce");
+		}),
+	);
+
 	it.effect("serves dependency and an object peer's value", () =>
 		Effect.gen(function* () {
 			const { base } = yield* freeze(
