@@ -31,7 +31,8 @@ const MAP_STRATEGIES: Readonly<Record<string, Strategy>> = { mapChildWins, secti
  * managed change to a key the file holds is exported (install, where the
  * consumer's value wins, freezes such a key after the first export).
  * `catalog` is left out: it is desugared into `catalogs.default` before the
- * merge and merges by name in the catalogs overlay, like any named catalog.
+ * merge, and `effectiveManaged` applies `local.catalog` to that catalog and
+ * keeps the file's own entries under it.
  */
 const MAP_EXPORT_STRATEGIES: ReadonlyMap<string, Strategy> = new Map(
 	Object.entries(FIELD_REGISTRY).flatMap(([name, p]) => {

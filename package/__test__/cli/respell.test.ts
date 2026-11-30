@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { effectiveManaged } from "../../src/cli/effective.js";
 import { respellForFile } from "../../src/cli/respell.js";
 
 describe("respellForFile", () => {
 	it("keeps catalogs.default when the file uses it", () => {
 		const out = respellForFile({ catalogs: { default: { a: "1" } } }, { catalogs: { default: { x: "1" } } });
-		expect((out.effective.catalogs as Record<string, unknown>).default).toEqual({ x: "1", a: "1" });
+		// the per-package merge with the file is effectiveManaged's, not respell's
+		expect((out.effective.catalogs as Record<string, unknown>).default).toEqual({ a: "1" });
 		expect("catalog" in out.effective).toBe(false);
 		expect("catalog" in out.parsed).toBe(false);
 	});
@@ -27,7 +29,7 @@ describe("respellForFile", () => {
 
 	it("keeps the top-level catalog settings beside a flat catalog", () => {
 		const out = respellForFile({ catalogs: { default: { a: "1" } }, catalogMode: "strict" }, { catalog: { x: "1" } });
-		expect(out.effective.catalog).toEqual({ x: "1", a: "1" });
+		expect(out.effective.catalog).toEqual({ a: "1" });
 		expect(out.effective.catalogMode).toBe("strict");
 	});
 
@@ -53,7 +55,7 @@ describe("respellForFile", () => {
 			{ catalogs: { default: { a: "1" } }, catalogPrune: false },
 			{ catalog: { entries: { x: "1" }, mode: "prefer" } },
 		);
-		expect(out.effective.catalog).toEqual({ entries: { x: "1", a: "1" }, mode: "prefer", unused: "ignore" });
+		expect(out.effective.catalog).toEqual({ entries: { a: "1" }, mode: "prefer", unused: "ignore" });
 	});
 
 	it("writes nested overrides with unused", () => {
@@ -83,20 +85,25 @@ describe("respellForFile", () => {
 		const own = { typescript: "^5.0.0", lodash: "^4" };
 		const merged = { typescript: "^5.9.0", lodash: "^4" };
 
+		// What export writes: effectiveManaged lays the managed entries over the
+		// file's own, and respell writes them under the file's key.
+		const exported = (parsed: Record<string, unknown>) =>
+			respellForFile(effectiveManaged(managed, undefined, parsed, {}, undefined), parsed);
+
 		it("flat catalog", () => {
-			const out = respellForFile(managed, { catalog: own });
+			const out = exported({ catalog: own });
 			expect(out.effective.catalog).toEqual(merged);
 			expect("default" in (out.effective.catalogs as Record<string, unknown>)).toBe(false);
 		});
 
 		it("nested catalog", () => {
-			const out = respellForFile(managed, { catalog: { entries: own } });
+			const out = exported({ catalog: { entries: own } });
 			expect(out.effective.catalog).toEqual({ entries: merged });
 			expect("default" in (out.effective.catalogs as Record<string, unknown>)).toBe(false);
 		});
 
 		it("catalogs.default", () => {
-			const out = respellForFile(managed, { catalogs: { default: own } });
+			const out = exported({ catalogs: { default: own } });
 			expect(out.effective.catalogs).toEqual({ default: merged, silk: { b: "2" } });
 			expect("catalog" in out.effective).toBe(false);
 		});

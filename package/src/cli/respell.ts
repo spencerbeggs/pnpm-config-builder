@@ -41,11 +41,10 @@ function nest(
 
 /**
  * Respell the effective managed fields for the file they are written into.
- * `parsed` is the raw, un-desugared file. The managed default catalog is laid
- * over the file's own default catalog per package (managed wins on a shared
- * key, file-only entries are kept), whichever key the file uses. When it declares `catalog`, the
- * managed `catalogs.default` moves to `catalog` (flat, or nested with
- * `mode`/`defaultSaveTarget`/`unused` taken from `catalogMode`,
+ * `parsed` is the raw, un-desugared file; `effectiveManaged` has already laid
+ * the managed default catalog over the file's own. When the file declares
+ * `catalog`, the managed `catalogs.default` moves to `catalog` (flat, or nested
+ * with `mode`/`defaultSaveTarget`/`unused` taken from `catalogMode`,
  * `saveCatalogName` and `catalogPrune`), and `default` is stripped from the
  * returned file's `catalogs` so the overlay never writes the default catalog
  * twice (pnpm refuses a file that sets both). When the file's `overrides` is
@@ -63,25 +62,13 @@ export function respellForFile(
 	const fileOverrides = parsed.overrides;
 	const catalogForm = secondFormOf(fileCatalog, "catalog");
 	const nestedOverrides = secondFormOf(fileOverrides, "overrides") === "nested";
-	const fileDefault = isRecord(fileCatalog)
-		? catalogForm === "nested"
-			? fileCatalog.entries
-			: fileCatalog
-		: isRecord(parsed.catalogs)
-			? parsed.catalogs.default
-			: undefined;
-	const managedDefault = isRecord(effective.catalogs) ? effective.catalogs.default : undefined;
-	const mergeDefault = isRecord(fileDefault) && isRecord(managedDefault);
-	if (catalogForm === undefined && !nestedOverrides && !mergeDefault) return { effective, parsed };
+	if (catalogForm === undefined && !nestedOverrides) return { effective, parsed };
 
 	const out: Record<string, unknown> = { ...effective };
 	let base = parsed;
-	// The default catalog merges per package, the file's own entries under the
-	// managed ones, so a hand-added `catalog:` dependency keeps resolving. Named
-	// catalogs are still replaced by name in the overlay.
-	const entries = mergeDefault ? { ...fileDefault, ...managedDefault } : managedDefault;
 
 	if (isRecord(fileCatalog)) {
+		const entries = isRecord(out.catalogs) ? out.catalogs.default : undefined;
 		if (isRecord(out.catalogs) && "default" in out.catalogs) {
 			const { default: _, ...named } = out.catalogs;
 			if (Object.keys(named).length > 0) out.catalogs = named;
@@ -96,8 +83,6 @@ export function respellForFile(
 			const { default: _, ...named } = parsed.catalogs;
 			base = { ...parsed, catalogs: named };
 		}
-	} else if (mergeDefault) {
-		out.catalogs = { ...(out.catalogs as Record<string, unknown>), default: entries };
 	}
 
 	if (nestedOverrides && isRecord(fileOverrides) && ("overrides" in out || "warnUnusedOverrides" in out)) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { effectiveManaged, vanillaManaged } from "../../src/cli/effective.js";
+import { respellForFile } from "../../src/cli/respell.js";
 import type { Manifest } from "../../src/runtime/types.js";
 
 const manifestWith = (byRepo?: Record<string, string[]>): Manifest => ({
@@ -168,5 +169,90 @@ describe("effectiveManaged second forms", () => {
 		expect(() => effectiveManaged({}, local, {}, {}, undefined)).toThrow(
 			/local: overrides\.unused.*warnUnusedOverrides/,
 		);
+	});
+});
+
+describe("local.catalog directives on the default catalog", () => {
+	// What export writes: the effective fields respelled for the file.
+	const exported = (local: Record<string, unknown>, parsed: Record<string, unknown> = file) =>
+		respellForFile(effectiveManaged(managed, local, parsed, {}, undefined), parsed).effective;
+	const managed = { catalogs: { default: { a: "^1", z: "^1" }, silk: { b: "^2" } } };
+	const file = { catalogs: { default: { a: "^0", f: "^3" }, silk: { b: "^1" } } };
+	const defaultOf = (out: Record<string, unknown>) => (out.catalogs as Record<string, unknown>).default;
+
+	it("union lays the local packages over managed, keeping the file's own", () => {
+		const out = exported({ catalog: { strategy: "union", value: { a: "^9", n: "^4" } } });
+		expect(defaultOf(out)).toEqual({ a: "^9", f: "^3", z: "^1", n: "^4" });
+		expect((out.catalogs as Record<string, unknown>).silk).toEqual({ b: "^2" });
+	});
+
+	it("merge is union", () => {
+		const out = exported({ catalog: { strategy: "merge", value: { a: "^9", n: "^4" } } });
+		expect(defaultOf(out)).toEqual({ a: "^9", f: "^3", z: "^1", n: "^4" });
+	});
+
+	it("difference removes the listed packages, from the file's too", () => {
+		expect(defaultOf(exported({ catalog: { strategy: "difference", value: ["z", "f"] } }))).toEqual({ a: "^1" });
+		expect(defaultOf(exported({ catalog: { strategy: "difference", value: { z: "^1" } } }))).toEqual({
+			a: "^1",
+			f: "^3",
+		});
+	});
+
+	it("rewrite writes the managed default catalog alone", () => {
+		expect(defaultOf(exported({ catalog: { strategy: "rewrite" } }))).toEqual({ a: "^1", z: "^1" });
+	});
+
+	it("a preserve-only directive passes the managed catalog through", () => {
+		expect(defaultOf(exported({ catalog: { preserve: ["file"] } }))).toEqual({ a: "^1", z: "^1", f: "^3" });
+	});
+
+	it("a bare value replaces the managed default catalog by name", () => {
+		expect(defaultOf(exported({ catalog: { a: "^9" } }))).toEqual({ a: "^9", f: "^3" });
+	});
+
+	it("desugars a nested directive value and its twins", () => {
+		const out = exported({ catalog: { strategy: "union", value: { entries: { n: "^4" }, mode: "strict" } } });
+		expect(defaultOf(out)).toEqual({ a: "^1", z: "^1", f: "^3", n: "^4" });
+		expect(out.catalogMode).toBe("strict");
+	});
+
+	it("writes the result under the file's own catalog key", () => {
+		const out = exported({ catalog: { strategy: "difference", value: ["z"] } }, { catalog: { f: "^3" } });
+		expect(out.catalog).toEqual({ a: "^1", f: "^3" });
+		expect("default" in ((out.catalogs as Record<string, unknown>) ?? {})).toBe(false);
+	});
+
+	describe("beside a local.catalogs directive", () => {
+		it("composes with a rewrite", () => {
+			const out = exported({ catalog: { strategy: "union", value: { n: "^4" } }, catalogs: { strategy: "rewrite" } });
+			expect(defaultOf(out)).toEqual({ a: "^1", z: "^1", f: "^3", n: "^4" });
+			expect((out.catalogs as Record<string, unknown>).silk).toEqual({ b: "^2" });
+		});
+
+		it("composes with a difference on other catalogs", () => {
+			const out = exported({ catalog: { a: "^9" }, catalogs: { strategy: "difference", value: ["silk"] } });
+			expect(out.catalogs).toEqual({ default: { a: "^9", f: "^3" } });
+		});
+
+		it("composes with a union adding a catalog", () => {
+			const out = exported({
+				catalog: { strategy: "difference", value: ["z"] },
+				catalogs: { strategy: "union", value: { mine: { c: "^3" } } },
+			});
+			expect(out.catalogs).toEqual({ default: { a: "^1", f: "^3" }, silk: { b: "^2" }, mine: { c: "^3" } });
+		});
+
+		it("refuses a catalogs directive that also names the default catalog", () => {
+			for (const catalogs of [
+				{ strategy: "union", value: { default: { a: "^8" } } },
+				{ strategy: "difference", value: ["default"] },
+				{ strategy: "difference", value: { default: {} } },
+			]) {
+				expect(() => effectiveManaged(managed, { catalog: { a: "^9" }, catalogs }, file, {}, undefined)).toThrow(
+					/local: catalog and catalogs\.default/,
+				);
+			}
+		});
 	});
 });
