@@ -117,6 +117,7 @@ function flattenOverrides(
 			mapUnused(where, "overrides", obj.unused, spec.map),
 		);
 	}
+	if (!isRecord(obj.rules)) throw new Error(`${where}: overrides.rules must be an object of override selectors.`);
 	return obj.rules;
 }
 
@@ -172,6 +173,7 @@ export function desugarSecondForms(
 			if (secondFormOf(raw, "catalog") === "nested") {
 				foreignKeys(where, "catalog", raw);
 				entries = raw.entries;
+				if (!isRecord(entries)) throw new Error(`${where}: catalog.entries must be an object of package ranges.`);
 				const spec = SUB_KEYS.catalog;
 				if ("mode" in raw) setTwin(twins, input, where, "catalog", "mode", spec.mode.setting, raw.mode);
 				if ("defaultSaveTarget" in raw) {

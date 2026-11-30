@@ -80,6 +80,13 @@ describe("desugarSecondForms", () => {
 		);
 	});
 
+	it("refuses a non-object rules or entries", () => {
+		for (const bad of ["x", null, []]) {
+			expect(() => desugarSecondForms({ overrides: { rules: bad } }, "config")).toThrow(/overrides\.rules/);
+			expect(() => desugarSecondForms({ catalog: { entries: bad } }, "config")).toThrow(/catalog\.entries/);
+		}
+	});
+
 	it("refuses a foreign key beside rules", () => {
 		expect(() => desugarSecondForms({ overrides: { rules: {}, lodash: "1" } }, "config")).toThrow(/overrides.*lodash/);
 		expect(() => desugarSecondForms({ catalog: { entries: {}, x: "1" } }, "config")).toThrow(/catalog.*x/);
