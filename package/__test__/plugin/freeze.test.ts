@@ -748,3 +748,49 @@ describe("freeze and the orphan rule", () => {
 		}),
 	);
 });
+
+describe("freeze and authored overrides over a family member", () => {
+	const withOverrides = (overrides: Record<string, string>) =>
+		({
+			name: "@test/cfg",
+			catalogs: {
+				c: {
+					packages: { effect: "4.1.7", "@effect/platform-node": "4.1.7" },
+					families: [{ name: "effect", members: ["effect", "@effect/*"], owners: ["@x/*"] }],
+				},
+			},
+			overrides,
+		}) as unknown as Parameters<typeof freeze>[0];
+
+	it.effect("a global override that contradicts a member's exact version fails, naming both", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withOverrides({ effect: "4.1.6" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"effect": "4.1.6"');
+			expect(error.message).toContain('family "effect"');
+			expect(error.message).toContain("4.1.7");
+		}),
+	);
+
+	it.effect("a global override with a range on the target still counts as global", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withOverrides({ "effect@4": "4.1.6" })));
+			expect(error._tag).toBe("ConfigError");
+		}),
+	);
+
+	it.effect("a global override equal to the member's exact version passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(withOverrides({ effect: "4.1.7" }));
+			expect(base.overrides).toMatchObject({ effect: "4.1.7" });
+		}),
+	);
+
+	it.effect("a scoped override on a member passes", () =>
+		Effect.gen(function* () {
+			const scoped = "@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared";
+			const { base } = yield* freeze(withOverrides({ [scoped]: "4.0.0-rc.118", "@y/a>effect": "4.1.6" }));
+			expect(base.overrides).toMatchObject({ [scoped]: "4.0.0-rc.118", "@y/a>effect": "4.1.6" });
+		}),
+	);
+});

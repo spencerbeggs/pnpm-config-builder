@@ -7,7 +7,7 @@ import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
-import { mergeOverrides, resolveFamilies } from "./families.js";
+import { contradictingOverride, mergeOverrides, resolveFamilies } from "./families.js";
 import { desugarSecondForms, isWrappedField } from "./second-forms.js";
 import { syncedCatalogNames } from "./synced-catalogs.js";
 
@@ -247,10 +247,16 @@ export function freeze(
 		base.catalogs = yield* validateField("catalogs", CatalogsSchema, normalized);
 		// Families lock exact entries, so nothing in the served catalogs changes:
 		// they contribute only the owner-scoped overrides merged below.
-		const { overrides: generated } = yield* Effect.try({
+		const { overrides: generated, members } = yield* Effect.try({
 			try: () => resolveFamilies(config.catalogs),
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
+		// After desugaring, so pnpm 12's nested `overrides` form is checked in its flat spelling.
+		const authoredOverrides = normalizeField(config.overrides).value;
+		if (Predicate.isObject(authoredOverrides) && !Array.isArray(authoredOverrides)) {
+			const contradiction = contradictingOverride(authoredOverrides as Record<string, string>, members);
+			if (contradiction !== undefined) return yield* Effect.fail(new ConfigError({ message: contradiction }));
+		}
 		const orphan = orphanedWorkspaceEntry(config.catalogs, config.sync);
 		if (orphan !== undefined) return yield* Effect.fail(new ConfigError({ message: orphan }));
 		const hasGenerated = Object.keys(generated).length > 0;

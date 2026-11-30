@@ -1,7 +1,7 @@
 import { GlobPattern } from "@effected/glob";
 import { OverrideKey } from "@effected/pnpm";
 import { VersionSpecifier } from "@effected/semver";
-import { Result } from "effect";
+import { Option, Result } from "effect";
 import type { CatalogDeclaration, CatalogFamily } from "../catalogs.js";
 import { dependencyOf, sourceOf } from "../catalogs.js";
 
@@ -198,4 +198,31 @@ export function mergeOverrides(
 	const authoredSelectors = new Set(Object.keys(authored).map(canonicalSelector));
 	const kept = Object.entries(generated).filter(([key]) => !authoredSelectors.has(canonicalSelector(key)));
 	return { ...Object.fromEntries(kept), ...authored };
+}
+
+/**
+ * The first authored `overrides` entry that contradicts a family: a global
+ * selector (no parent) whose target is a family member and whose value is not
+ * that member's exact version, as a message naming the selector, the family
+ * and the version, or `undefined` when there is none. A global override
+ * applies to every edge, the consumer's own `catalog:` dependency included, so
+ * it would serve a version the family does not lock. A parent-scoped selector
+ * (`@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared`) is the
+ * author's deliberate exception for one parent and is never refused; a key
+ * pnpm cannot parse is left to the settings schema.
+ *
+ * @internal
+ */
+export function contradictingOverride(
+	authored: Readonly<Record<string, string>>,
+	members: FamilyResolution["members"],
+): string | undefined {
+	for (const [key, value] of Object.entries(authored)) {
+		const parsed = OverrideKey.parseResult(key);
+		if (Result.isFailure(parsed) || Option.isSome(parsed.success.parent)) continue;
+		const member = members.get(parsed.success.target.name);
+		if (member === undefined || value === member.version) continue;
+		return `overrides: "${key}": "${value}" pins family member "${parsed.success.target.name}" on every edge, but family "${member.family}" (catalog "${member.catalog}") locks it at ${member.version}: write "${member.version}", or scope the override to a parent (\`<parent>>${parsed.success.target.name}\`)`;
+	}
+	return undefined;
 }
