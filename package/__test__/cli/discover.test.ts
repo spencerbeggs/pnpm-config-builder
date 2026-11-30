@@ -25,6 +25,41 @@ describe("discoverCatalogEntries", () => {
 		expect(skipped).toContain("silk.effect");
 	});
 
+	it("discovers a flat catalog as default", () => {
+		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: {}, catalog: { a: "^1.2.0" } });`;
+		const { entries, catalogs } = discoverCatalogEntries(src, "x.ts");
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ catalog: "default", pkg: "a", currentRange: "^1.2.0", operator: "^" });
+		expect(src.slice(entries[0]?.rangeSpan[0], entries[0]?.rangeSpan[1])).toBe('"^1.2.0"');
+		expect(catalogs).toContain("default");
+	});
+
+	it("discovers catalog.entries as default", () => {
+		const src = `import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: {}, catalog: { entries: { a: "^1.2.0" }, mode: "strict" } });`;
+		const { entries, skipped } = discoverCatalogEntries(src, "x.ts");
+		expect(entries).toHaveLength(1);
+		expect(entries[0]).toMatchObject({ catalog: "default", pkg: "a", currentRange: "^1.2.0" });
+		expect(src.slice(entries[0]?.rangeSpan[0], entries[0]?.rangeSpan[1])).toBe('"^1.2.0"');
+		expect(skipped).toEqual([]);
+	});
+
+	it("skips a non-rewritable range under catalog", () => {
+		const { entries, skipped } = discoverCatalogEntries(
+			`import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: {}, catalog: { a: "1.x || 2" } });`,
+			"x.ts",
+		);
+		expect(entries).toEqual([]);
+		expect(skipped).toContain("default.a");
+	});
+
+	it("reports catalog beside catalogs.default without throwing", () => {
+		const { entries } = discoverCatalogEntries(
+			`import { PnpmConfigPlugin } from "rolldown-pnpm-config"; export const p = PnpmConfigPlugin({ name: "x", catalogs: { default: { packages: { b: "^2.0.0" } } }, catalog: { a: "^1.0.0" } });`,
+			"x.ts",
+		);
+		expect(entries.map((e) => e.pkg).sort()).toEqual(["a", "b"]);
+	});
+
 	it("returns no entries when there is no PnpmConfigPlugin call", () => {
 		const { entries } = discoverCatalogEntries("export const x = 1;", "x.ts");
 		expect(entries).toEqual([]);

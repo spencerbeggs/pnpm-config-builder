@@ -20,7 +20,8 @@ function operatorOf(range: string): "^" | "~" | "" {
 
 /**
  * Statically discover the catalog version literals in a config source. Locates
- * the single `PnpmConfigPlugin(...)` call and walks `.catalogs.<name>.packages`.
+ * the single `PnpmConfigPlugin(...)` call and walks `.catalogs.<name>.packages`
+ * plus the `catalog` property (flat, or under `entries`), reported as `default`.
  * Each package whose range is a simple-operator string literal yields a
  * CatalogEntry with byte-offset spans; anything else (computed value, complex
  * range) is reported in `skipped` as `<catalog>.<pkg>` and never throws.
@@ -49,29 +50,9 @@ export function discoverCatalogEntries(
 	const entries: CatalogEntry[] = [];
 	const skippedRefs: { catalog: string; pkg: string }[] = [];
 	const declared: string[] = [];
-	const finish = () => ({
-		entries,
-		skipped: skippedRefs.map((r) => `${r.catalog}.${r.pkg}`),
-		skippedRefs,
-		catalogs: declared,
-	});
-
-	const arg = findPluginArg(program);
-	if (!arg) return finish();
-
-	const catalogs = prop(arg, "catalogs");
-	if (catalogs?.type !== "ObjectExpression") return finish();
-
-	for (const catProp of (catalogs.properties as Node[]) ?? []) {
-		if (catProp.type !== "Property") continue;
-		const catalog = keyName(catProp.key as Node);
-		if (catalog === undefined) continue;
-		declared.push(catalog);
-		const decl = catProp.value as Node;
-		if (decl.type !== "ObjectExpression") continue;
-		const packages = prop(decl, "packages");
-		if (packages?.type !== "ObjectExpression") continue;
-
+	// Walk one catalog's package map. A value is a range literal or, in a
+	// named catalog, a range object; anything not rewritable is skipped.
+	const walkPackages = (catalog: string, packages: Node) => {
 		for (const pkgProp of (packages.properties as Node[]) ?? []) {
 			if (pkgProp.type !== "Property") continue;
 			const pkg = keyName(pkgProp.key as Node);
@@ -120,6 +101,43 @@ export function discoverCatalogEntries(
 				...(strategy ? { strategy } : {}),
 				...(source ? { source } : {}),
 			});
+		}
+	};
+
+	const finish = () => ({
+		entries,
+		skipped: skippedRefs.map((r) => `${r.catalog}.${r.pkg}`),
+		skippedRefs,
+		catalogs: declared,
+	});
+
+	const arg = findPluginArg(program);
+	if (!arg) return finish();
+
+	const catalogs = prop(arg, "catalogs");
+	if (catalogs?.type === "ObjectExpression") {
+		for (const catProp of (catalogs.properties as Node[]) ?? []) {
+			if (catProp.type !== "Property") continue;
+			const catalog = keyName(catProp.key as Node);
+			if (catalog === undefined) continue;
+			declared.push(catalog);
+			const decl = catProp.value as Node;
+			if (decl.type !== "ObjectExpression") continue;
+			const packages = prop(decl, "packages");
+			if (packages?.type !== "ObjectExpression") continue;
+			walkPackages(catalog, packages);
+		}
+	}
+
+	// `catalog` is the default catalog in pnpm's own spelling: flat package
+	// entries, or `{ entries, ... }`. Freeze refuses it beside
+	// `catalogs.default`; discovery just reports both.
+	const defaultCatalog = prop(arg, "catalog");
+	if (defaultCatalog?.type === "ObjectExpression") {
+		const packages = prop(defaultCatalog, "entries") ?? defaultCatalog;
+		if (packages.type === "ObjectExpression") {
+			if (!declared.includes("default")) declared.push("default");
+			walkPackages("default", packages);
 		}
 	}
 

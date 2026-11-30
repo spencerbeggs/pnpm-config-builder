@@ -92,6 +92,23 @@ describe("upgrade --catalog scopes every mode", () => {
 		}),
 	);
 
+	it.effect("--catalog default rewrites an entry under catalog", () =>
+		Effect.gen(function* () {
+			const before = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {},
+ catalog: { typescript: "^5.9.0" },
+});
+`;
+			const file = writeTmpConfig(before);
+			const s = yield* session;
+			const exit = yield* run(s, ["--yes", "--catalog", "default", file]);
+			expect(Exit.isSuccess(exit)).toBe(true);
+			expect(readFileSync(file, "utf8")).toBe(before.replace('"^5.9.0"', '"^5.9.3"'));
+		}),
+	);
+
 	it.effect("--dry-run --format json lists changed rows only for the named catalog", () =>
 		Effect.gen(function* () {
 			const file = writeTmpConfig(BOTH_DRIFTED);
