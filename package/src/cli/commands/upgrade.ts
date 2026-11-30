@@ -171,16 +171,17 @@ function writeSource(file: string, next: string): Effect.Effect<void, UpgradeErr
 
 /**
  * Read a config file and statically discover its catalog entries. With
- * `catalog`, the entries and skipped names are scoped to that one catalog,
- * and a name the config does not declare fails (`kind: "catalog"`) rather
- * than silently matching nothing. Every `upgrade` mode reads through here, so
- * `--catalog` scopes them all alike.
+ * `catalog`, the entries and skipped names are scoped to that catalog (or to
+ * each of a list of them, as `sync` passes its pairs' catalogs), and a name
+ * the config does not declare fails (`kind: "catalog"`) rather than silently
+ * matching nothing. Every `upgrade` mode reads through here, so `--catalog`
+ * scopes them all alike.
  *
  * @internal
  */
 export function readCatalogSource(
 	file: string,
-	catalog?: string,
+	catalog?: string | readonly string[],
 ): Effect.Effect<
 	{ source: string; entries: CatalogEntry[]; skipped: string[]; families: string[]; unreadFamilies: string[] },
 	UpgradeError,
@@ -198,17 +199,19 @@ export function readCatalogSource(
 			catch: (e) => new UpgradeError({ message: Fmt.describe(e) }),
 		});
 		if (catalog === undefined) return { source, entries, skipped, families, unreadFamilies };
-		if (!catalogs.includes(catalog)) {
+		const scope: readonly string[] = typeof catalog === "string" ? [catalog] : catalog;
+		const unknown = scope.find((name) => !catalogs.includes(name));
+		if (unknown !== undefined) {
 			return yield* Effect.fail(
-				new UpgradeError({ message: unknownCatalogMessage(catalog, catalogs), kind: "catalog" }),
+				new UpgradeError({ message: unknownCatalogMessage(unknown, catalogs), kind: "catalog" }),
 			);
 		}
 		return {
 			source,
-			entries: filterEntriesByCatalog(entries, catalog),
+			entries: filterEntriesByCatalog(entries, scope),
 			// By catalog identity, not a `${catalog}.` prefix: a catalog named
 			// `a.b` would otherwise leak its skips into a `--catalog a` run.
-			skipped: skippedRefs.filter((r) => r.catalog === catalog).map((r) => `${r.catalog}.${r.pkg}`),
+			skipped: skippedRefs.filter((r) => scope.includes(r.catalog)).map((r) => `${r.catalog}.${r.pkg}`),
 			families,
 			unreadFamilies,
 		};
@@ -471,8 +474,8 @@ export function runUpgrade(opts: {
 	dryRun?: boolean;
 	/** Workspace-backed resolver for entries with `source: "workspace"`. */
 	workspaceResolver?: WorkspaceResolver;
-	/** Scope the run to one declared catalog (`--catalog`); see `readCatalogSource`. */
-	catalog?: string;
+	/** Scope the run to one declared catalog (`--catalog`), or to several (`sync`); see `readCatalogSource`. */
+	catalog?: string | readonly string[];
 	/** The source of the entries the run moves; `"npm"` by default. `sync` passes `"workspace"`. */
 	owns?: UpgradeOwnership;
 	/** Locked families to unlock (`--family`); their members move, each to its own latest in its major. */
@@ -481,11 +484,8 @@ export function runUpgrade(opts: {
 	return Effect.gen(function* () {
 		const read = yield* readCatalogSource(opts.file, opts.catalog);
 		const { source, skipped } = read;
-		const { moving: entries, locked: lockedEntries } = partitionEntries(
-			read.entries,
-			opts.owns ?? "npm",
-			opts.families,
-		);
+		const owns = opts.owns ?? "npm";
+		const { moving: entries, locked: lockedEntries } = partitionEntries(read.entries, owns, opts.families);
 		const gate = yield* computeGate(source, opts.file, opts.resolver);
 		const versionsByPkg = yield* resolveGatedVersions(
 			[...entries, ...lockedEntries],
@@ -583,8 +583,11 @@ export function runUpgrade(opts: {
 		// member stays in its group, pinned at its current version with no edits
 		// of its own, so its dependents still reconcile against it: dropping it
 		// would let a dependent move to a version whose peer the lock forbids.
-		const lockedSet = new Set(lockedEntries);
-		const interopEntries = [...entries, ...lockedEntries].filter((e) => e.strategy === "interop");
+		// An interop entry of the source the run does not own (npm under sync,
+		// workspace under upgrade) is pinned the same way, for the same reason.
+		const foreign = read.entries.filter((e) => e.strategy === "interop" && (e.source ?? "npm") !== owns);
+		const pinned = new Set([...lockedEntries, ...foreign]);
+		const interopEntries = [...entries, ...lockedEntries, ...foreign].filter((e) => e.strategy === "interop");
 		const conflicts: InteropConflict[] = [];
 		const byCatalog = new Map<string, CatalogEntry[]>();
 		for (const e of interopEntries) {
@@ -596,7 +599,7 @@ export function runUpgrade(opts: {
 			const members: GroupMember[] = [];
 			for (const e of group) {
 				const current = bareVersion(e.currentRange);
-				if (lockedSet.has(e)) {
+				if (pinned.has(e)) {
 					members.push({ pkg: e.pkg, ceiling: current, candidates: [current] });
 					continue;
 				}
@@ -607,7 +610,7 @@ export function runUpgrade(opts: {
 				members.push({ pkg: e.pkg, ceiling: defaultPick(e, cands)?.version ?? current, candidates: versions });
 			}
 			const result = yield* runInterop(members, opts.resolver);
-			const moving = group.filter((e) => !lockedSet.has(e));
+			const moving = group.filter((e) => !pinned.has(e));
 			interopEdits.push(...buildInteropEdits(moving, result));
 			for (const e of moving) {
 				if (!interopEntryChanged(e, result)) continue;

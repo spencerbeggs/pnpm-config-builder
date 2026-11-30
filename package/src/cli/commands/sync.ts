@@ -19,7 +19,7 @@ import type { MembershipResult, PairMembership, SyncWorkspaceError } from "../sy
 import {
 	MEMBERSHIP_REMEDY,
 	checkSyncMembership,
-	membershipMessage,
+	pairsMembershipMessage,
 	pluginManifest,
 	pluginPackageName,
 } from "../sync/membership.js";
@@ -29,6 +29,7 @@ import type { Ripple } from "../sync/ripples.js";
 import { rippleEdits, rippleMismatches } from "../sync/ripples.js";
 import type { CatalogMove } from "../sync/running-list.js";
 import { currentCatalogs, mergeMoves, parseChangeset, renderChangeset, staleMoves } from "../sync/running-list.js";
+import type { CatalogEntry } from "../types.js";
 import type { WorkspaceResolver } from "../workspace-resolve.js";
 import { findWorkspaceRoot, makeWorkspaceResolver } from "../workspace-resolve.js";
 import type { CheckDriftRow, Resolver } from "./upgrade.js";
@@ -65,7 +66,7 @@ export class MembershipError extends Data.TaggedError("MembershipError")<{
 	readonly message: string;
 	readonly missing: readonly string[];
 }> {
-	/** The failure report: the `membershipMessage` text. */
+	/** The failure report: the `pairsMembershipMessage` text. */
 	[CliDoc](): Document {
 		return failureDoc(this.message);
 	}
@@ -98,16 +99,26 @@ export interface SyncWriteResult {
 	readonly listWritten: boolean;
 }
 
-/** The catalog the upgrade, ripple and running-list steps act on. */
-function firstCatalog(sync: ResolvedSync): string {
-	// Task 6: multi-pair sync. Until then those steps cover the first pair only;
-	// membership and the `--local` exclusion already cover every pair.
-	return sync.pairs[0]?.catalog ?? "";
+/** Every synced catalog, in pair order: what the upgrade, ripple and running-list steps act on. */
+function syncedCatalogs(sync: ResolvedSync): readonly string[] {
+	return sync.pairs.map((pair) => pair.catalog);
 }
 
-/** Every pair's membership as one comparison, in pair order. */
+/**
+ * The entries `sync` owns: workspace-sourced ones. An npm entry in a synced
+ * catalog is `upgrade`'s, so a ripple never moves it, even when it names a
+ * workspace package the release plan bumps.
+ */
+function workspaceEntries(entries: readonly CatalogEntry[]): CatalogEntry[] {
+	return entries.filter((entry) => entry.source === "workspace");
+}
+
+/**
+ * Every pair's membership as one comparison, in pair order: the write-mode
+ * result and its JSON document. The failure message and `--check` keep the
+ * pairs apart.
+ */
 function mergeMembership(pairs: readonly PairMembership[]): MembershipResult {
-	// Task 6: per-catalog membership rows; this flattens the pairs into one list.
 	return {
 		missing: pairs.flatMap((p) => p.result.missing),
 		publishable: pairs.flatMap((p) => p.result.publishable),
@@ -156,24 +167,27 @@ function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: st
 	return Effect.gen(function* () {
 		const path = yield* Path.Path;
 		const file = path.join(rootDir, sync.changesetPath);
-		// Task 6: one changeset with a heading per catalog.
-		const content = yield* Effect.fromResult(renderChangeset(pluginName, sync.bump, moves, firstCatalog(sync))).pipe(
+		// One changeset for every pair: `renderChangeset` gives each moved catalog its heading.
+		const content = yield* Effect.fromResult(renderChangeset(pluginName, sync.bump, moves, syncedCatalogs(sync))).pipe(
 			Effect.mapError((error) => new UpgradeError({ message: `Cannot render ${file}: ${error.message}` })),
 		);
 		yield* writeFile(file, content);
-		yield* writeFile(path.join(rootDir, sync.messagePath), renderCommitMessage(sync.commitScope, moves));
+		yield* writeFile(
+			path.join(rootDir, sync.messagePath),
+			renderCommitMessage(sync.commitScope, moves, sync.pairs.length),
+		);
 	});
 }
 
 /**
- * Bring the sync catalog in the config at `configFile` to the next release
- * versions, and record the moves in the running-list changeset.
+ * Bring every sync pair's catalog in the config at `configFile` to the next
+ * release versions, and record the moves in one running-list changeset.
  *
  * @remarks
  * The order is the scripts' and each step has its reason:
  *
- * 1. Membership, before any write: a sync that upgrades versions while a
- *    member is missing would report success for an incomplete catalog.
+ * 1. Membership, per pair, before any write: a sync that upgrades versions
+ *    while a member is missing would report success for an incomplete catalog.
  * 2. Floors, when `sync.floors` is on, before the plan is read: a raised
  *    package releases at a new minor, and the catalog must name that version.
  * 3. The release plan, read before the config is rewritten, so a plan that
@@ -181,9 +195,11 @@ function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: st
  *    commit message unchanged (step 2 may already have written floors).
  * 4. A snapshot of the config, which decides whether the catalog moved: the
  *    file cannot disagree with itself.
- * 5. The upgrade (`--yes`), scoped to the sync catalog.
+ * 5. The upgrade (`--yes`), one run over every pair's catalog, moving only
+ *    workspace entries: npm entries in a synced catalog are `upgrade`'s.
  * 6. Ripples, read from the config the upgrade just wrote: a package bumped
  *    only as a dependency ripple has no changeset, so the upgrade cannot see it.
+ *    Only workspace entries ripple.
  * 7. If the config did not move, the running list is rewritten only when it is
  *    stale (hand-edited, or carried over a merge), so a sync repairs it.
  *    Otherwise this run's moves are merged into it: it lists every move since
@@ -202,11 +218,13 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	const sync = yield* readSyncConfig(file);
 	const rootDir = findWorkspaceRoot(dirname(path.resolve(file)));
 
-	// 1. Membership.
-	const membership = mergeMembership(yield* checkSyncMembership(file, rootDir, sync));
+	// 1. Membership, per pair.
+	const pairs = yield* checkSyncMembership(file, rootDir, sync);
+	const membership = mergeMembership(pairs);
 	if (membership.missing.length > 0) {
+		const gaps = pairs.filter((pair) => pair.result.missing.length > 0);
 		return yield* new MembershipError({
-			message: membershipMessage(membership.missing, file),
+			message: pairsMembershipMessage(gaps, file, sync.pairs.length > 1),
 			missing: membership.missing,
 		});
 	}
@@ -226,20 +244,20 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	const plan = yield* readReleasePlan(rootDir);
 	const before = (yield* readCatalogSource(file)).source;
 
-	// 5. The upgrade, scoped to the sync catalog.
+	// 5. One upgrade over every pair's catalog, so it writes all or nothing.
+	const catalogs = syncedCatalogs(sync);
 	const upgraded = yield* runUpgrade({
 		file,
 		resolver: opts.resolver,
 		workspaceResolver: opts.workspaceResolver,
-		// Task 6: one upgrade over every pair's catalog.
-		catalog: firstCatalog(sync),
+		catalog: catalogs,
 		// sync moves workspace entries only; npm entries are upgrade's.
 		owns: "workspace",
 	});
 
 	// 6. Ripples, from the config as the upgrade left it.
-	const { source: afterUpgrade, entries } = yield* readCatalogSource(file, firstCatalog(sync));
-	const ripples = yield* rippleMismatches(entries, plan);
+	const { source: afterUpgrade, entries } = yield* readCatalogSource(file, catalogs);
+	const ripples = yield* rippleMismatches(workspaceEntries(entries), plan);
 	if (ripples.length > 0) {
 		yield* writeFile(file, applyEdits(afterUpgrade, rippleEdits(entries, ripples)));
 	}
@@ -295,14 +313,21 @@ export type SectionName = "versions" | "membership" | "floors" | "running-list" 
  * @internal
  */
 export type SectionResult =
-	| { readonly section: SectionName; readonly status: "ok" }
+	| { readonly section: SectionName; readonly catalog?: string; readonly status: "ok" }
 	| {
 			readonly section: SectionName;
+			readonly catalog?: string;
 			readonly status: "findings";
 			readonly rows: readonly string[];
 			readonly remedy: string;
 	  }
-	| { readonly section: SectionName; readonly status: "error"; readonly kind: string; readonly message: string };
+	| {
+			readonly section: SectionName;
+			readonly catalog?: string;
+			readonly status: "error";
+			readonly kind: string;
+			readonly message: string;
+	  };
 
 /**
  * The report of a `sync --check` or `sync --local` run; also its
@@ -328,12 +353,29 @@ const syncRemedy = (displayFile: string): string => `Run \`rolldown-pnpm-config 
 /** The remedy for export drift: the export writes the yaml, the rebuild serves what it wrote. */
 const EXPORT_REMEDY = "Run `pnpm pnpm:export`, then rebuild the plugin.";
 
-/** A section with nothing to report. */
-const ok = (section: SectionName): SectionResult => ({ section, status: "ok" });
+/** A section with nothing to report; `catalog` names the pair a per-catalog section covers. */
+const ok = (section: SectionName, catalog?: string): SectionResult => ({
+	section,
+	...(catalog === undefined ? {} : { catalog }),
+	status: "ok",
+});
 
 /** `rows` as findings, or ok when there are none. */
-const findings = (section: SectionName, rows: readonly string[], remedy: string): SectionResult =>
-	rows.length === 0 ? ok(section) : { section, status: "findings", rows, remedy };
+const findings = (section: SectionName, rows: readonly string[], remedy: string, catalog?: string): SectionResult =>
+	rows.length === 0
+		? ok(section, catalog)
+		: { section, ...(catalog === undefined ? {} : { catalog }), status: "findings", rows, remedy };
+
+/** A typed failure as a section's `error` status. */
+const errorSection = (
+	section: SectionName,
+	error: { readonly _tag: string; readonly message: string },
+): SectionResult => ({
+	section,
+	status: "error",
+	kind: error._tag,
+	message: error.message,
+});
 
 /**
  * Evaluate one section. A typed failure becomes its `error` status, so one
@@ -343,11 +385,19 @@ function evaluate<E extends { readonly _tag: string; readonly message: string },
 	section: SectionName,
 	effect: Effect.Effect<SectionResult, E, R>,
 ): Effect.Effect<SectionResult, never, R> {
-	return effect.pipe(
-		Effect.catch((error) =>
-			Effect.succeed<SectionResult>({ section, status: "error", kind: error._tag, message: error.message }),
-		),
-	);
+	return effect.pipe(Effect.catch((error) => Effect.succeed(errorSection(section, error))));
+}
+
+/**
+ * Evaluate a section reported per catalog. A failure that no one pair owns
+ * (an unreadable workspace or release plan) is one `error` section with no
+ * catalog, since it says nothing about any pair in particular.
+ */
+function evaluatePerCatalog<E extends { readonly _tag: string; readonly message: string }, R>(
+	section: SectionName,
+	effect: Effect.Effect<readonly SectionResult[], E, R>,
+): Effect.Effect<readonly SectionResult[], never, R> {
+	return effect.pipe(Effect.catch((error) => Effect.succeed([errorSection(section, error)])));
 }
 
 /** One drift row: `catalog.pkg  from -> to  (source)`; a peer-only resync keeps its range. */
@@ -357,50 +407,57 @@ function driftRow(row: CheckDriftRow): string {
 }
 
 /**
- * Versions: the upgrade's own check, a dry run scoped to the sync catalog.
- * Also returns the rows the upgrade would move (none when it errored), which
- * the ripples section lays over the config.
+ * Versions: the upgrade's own check, a dry run per sync pair, so a resolver
+ * failure is reported against the catalog it belongs to. Also returns the rows
+ * the upgrades would move (none from a pair that errored), which the ripples
+ * section lays over the config.
  */
-function versionsSection(
+function versionsSections(
 	opts: { configFile: string; resolver: Resolver; workspaceResolver: WorkspaceResolver },
 	sync: ResolvedSync,
 	remedy: string,
 ) {
-	return runUpgrade({
-		file: opts.configFile,
-		resolver: opts.resolver,
-		workspaceResolver: opts.workspaceResolver,
-		// Task 6: a versions section per catalog.
-		catalog: firstCatalog(sync),
-		owns: "workspace",
-		dryRun: true,
-	}).pipe(
-		Effect.result,
-		Effect.map((result): { section: SectionResult; changed: readonly CheckDriftRow[] } => {
-			// `checkJsonOutcome` decides what counts as a resolution failure, so the
-			// two gates can never disagree about it.
-			const { failure } = checkJsonOutcome(result);
-			if (failure !== undefined) {
-				const kind = failure.kind ?? "resolution";
-				return { section: { section: "versions", status: "error", kind, message: failure.message }, changed: [] };
-			}
-			const changed = Result.isSuccess(result) ? result.success.changed : [];
-			return { section: findings("versions", changed.map(driftRow), remedy), changed };
-		}),
-	);
+	return Effect.forEach(syncedCatalogs(sync), (catalog) =>
+		runUpgrade({
+			file: opts.configFile,
+			resolver: opts.resolver,
+			workspaceResolver: opts.workspaceResolver,
+			catalog,
+			owns: "workspace",
+			dryRun: true,
+		}).pipe(
+			Effect.result,
+			Effect.map((result): { section: SectionResult; changed: readonly CheckDriftRow[] } => {
+				// `checkJsonOutcome` decides what counts as a resolution failure, so the
+				// two gates can never disagree about it.
+				const { failure } = checkJsonOutcome(result);
+				if (failure !== undefined) {
+					const kind = failure.kind ?? "resolution";
+					return {
+						section: { section: "versions", catalog, status: "error", kind, message: failure.message },
+						changed: [],
+					};
+				}
+				const changed = Result.isSuccess(result) ? result.success.changed : [];
+				return { section: findings("versions", changed.map(driftRow), remedy, catalog), changed };
+			}),
+		),
+	).pipe(Effect.map((pairs) => ({ sections: pairs.map((p) => p.section), changed: pairs.flatMap((p) => p.changed) })));
 }
 
-/** Membership: publishable workspace members the sync catalog does not name. */
-function membershipSection(configFile: string, rootDir: string, sync: ResolvedSync) {
-	return evaluate(
+/** Membership, per pair: publishable workspace members the pair's catalog does not name. */
+function membershipSections(configFile: string, rootDir: string, sync: ResolvedSync) {
+	return evaluatePerCatalog(
 		"membership",
 		checkSyncMembership(configFile, rootDir, sync).pipe(
-			Effect.map(mergeMembership),
-			Effect.map((m) =>
-				findings(
-					"membership",
-					m.missing.map((name) => `  - ${name}`),
-					MEMBERSHIP_REMEDY,
+			Effect.map((pairs) =>
+				pairs.map((pair) =>
+					findings(
+						"membership",
+						pair.result.missing.map((name) => `  - ${name}`),
+						MEMBERSHIP_REMEDY,
+						pair.catalog,
+					),
 				),
 			),
 		),
@@ -441,38 +498,45 @@ function runningListSection(configFile: string, rootDir: string, sync: ResolvedS
 }
 
 /**
- * Ripples: entries behind the version the release plan would release, which
- * the upgrade cannot see.
+ * Ripples, per pair: workspace entries behind the version the release plan
+ * would release, which the upgrade cannot see.
  *
  * @remarks
  * Write mode looks for ripples after the upgrade has run, so `upgraded` (the
- * versions section's drift rows) is laid over the config first: a package the
- * upgrade moves is a versions row, never a ripple too. When versions errored,
- * `upgraded` is empty and the list is unfiltered. With `floors: true`, the
- * targets come from the plan before any floor is raised (write mode raises
- * floors first), so a row can differ from what a sync would write.
+ * versions sections' drift rows) is laid over the config first: a package the
+ * upgrade moves is a versions row, never a ripple too. A pair whose versions
+ * errored contributes no rows, so its ripples are unfiltered. With
+ * `floors: true`, the targets come from the plan before any floor is raised
+ * (write mode raises floors first), so a row can differ from what a sync would
+ * write.
  */
-function ripplesSection(
+function ripplesSections(
 	configFile: string,
 	rootDir: string,
 	sync: ResolvedSync,
 	upgraded: readonly CheckDriftRow[],
 	remedy: string,
 ) {
-	return evaluate(
+	return evaluatePerCatalog(
 		"ripples",
 		Effect.gen(function* () {
 			const plan = yield* readReleasePlan(rootDir);
-			// Task 6: ripples per catalog.
-			const { entries } = yield* readCatalogSource(configFile, firstCatalog(sync));
+			const catalogs = syncedCatalogs(sync);
+			const { entries } = yield* readCatalogSource(configFile, catalogs);
 			const moved = new Map(upgraded.map((row) => [`${row.catalog}\0${row.pkg}`, row.to]));
-			const afterUpgrade = entries.map((entry) => {
+			const afterUpgrade = workspaceEntries(entries).map((entry) => {
 				const to = moved.get(`${entry.catalog}\0${entry.pkg}`);
 				return to === undefined ? entry : { ...entry, currentRange: to };
 			});
 			const ripples = yield* rippleMismatches(afterUpgrade, plan);
-			const rows = ripples.map((r) => `  ${r.catalog}.${r.pkg}  ${r.from} -> ${r.to}`);
-			return findings("ripples", rows, remedy);
+			return catalogs.map((catalog) =>
+				findings(
+					"ripples",
+					ripples.filter((r) => r.catalog === catalog).map((r) => `  ${r.catalog}.${r.pkg}  ${r.from} -> ${r.to}`),
+					remedy,
+					catalog,
+				),
+			);
 		}),
 	);
 }
@@ -526,9 +590,10 @@ function checkDoc(mode: SyncCheckDoc["mode"], sections: readonly SectionResult[]
  *
  * @remarks
  * Every section is evaluated, in the order versions, membership, floors (when
- * `sync.floors` is on), running-list, ripples, and none short-circuits: the
- * scripts this ports stop at the first failure, but a red check that lists
- * everything saves a round trip. Only an unreadable or invalid config fails
+ * `sync.floors` is on), running-list, ripples, and none short-circuits.
+ * Versions, membership and ripples come once per sync pair, in pair order,
+ * each naming its `catalog`. The scripts this ports stop at the first
+ * failure, but a red check that lists everything saves a round trip. Only an unreadable or invalid config fails
  * the run; a section that cannot be evaluated is an `error` section.
  *
  * @internal
@@ -543,15 +608,14 @@ export const runSyncCheck = Effect.fn("Sync.runSyncCheck")(function* (opts: {
 	const file = opts.configFile;
 	const remedy = syncRemedy(opts.displayFile ?? file);
 	const { sync, rootDir } = yield* gateContext(file);
-	const versions = yield* versionsSection(opts, sync, remedy);
-	const rest = yield* Effect.all([
-		membershipSection(file, rootDir, sync),
+	const versions = yield* versionsSections(opts, sync, remedy);
+	const membership = yield* membershipSections(file, rootDir, sync);
+	const shared = yield* Effect.all([
 		...(sync.floors ? [floorsSection(rootDir, remedy)] : []),
 		runningListSection(file, rootDir, sync, remedy),
-		ripplesSection(file, rootDir, sync, versions.changed, remedy),
 	]);
-	const sections = [versions.section, ...rest];
-	return checkDoc("check", sections);
+	const ripples = yield* ripplesSections(file, rootDir, sync, versions.changed, remedy);
+	return checkDoc("check", [...versions.sections, ...membership, ...shared, ...ripples]);
 });
 
 /**
@@ -560,8 +624,8 @@ export const runSyncCheck = Effect.fn("Sync.runSyncCheck")(function* (opts: {
  * release plan, no version drift; writes nothing.
  *
  * @remarks
- * The sync catalog and its `:peers` sibling are not exported by default, so a
- * lagging sync catalog in the yaml is not reported: that is `--check`'s
+ * The synced catalogs and their `:peers` and `:exact` twins are not exported by
+ * default, so a lagging synced catalog in the yaml is not reported: that is `--check`'s
  * versions question, and it needs the network.
  *
  * @internal
@@ -571,8 +635,9 @@ export const runSyncLocal = Effect.fn("Sync.runSyncLocal")(function* (opts: {
 }): Effect.fn.Return<SyncCheckDoc, SyncConfigError | UpgradeError, FileSystem.FileSystem | Path.Path> {
 	const file = opts.configFile;
 	const { sync, rootDir } = yield* gateContext(file);
-	const sections = yield* Effect.all([membershipSection(file, rootDir, sync), exportSection(file, rootDir, sync)]);
-	return checkDoc("local", sections);
+	const membership = yield* membershipSections(file, rootDir, sync);
+	const exported = yield* exportSection(file, rootDir, sync);
+	return checkDoc("local", [...membership, exported]);
 });
 
 /**
@@ -687,10 +752,15 @@ export function syncCheckView(doc: SyncCheckDoc): Document {
 			),
 		];
 	}
+	// Name the catalog only when the report covers more than one: a one-pair
+	// sync reads as it always has.
+	const catalogs = new Set(doc.sections.flatMap((s) => (s.catalog === undefined ? [] : [s.catalog])));
+	const named = (heading: string, catalog: string | undefined): string =>
+		catalogs.size > 1 && catalog !== undefined ? heading.replace(/:$/, ` (catalog ${catalog}):`) : heading;
 	return failing.map((s) => {
 		if (s.status === "findings") {
 			return Doc.section(undefined, [
-				Doc.line(findingsHeading(s.section, s.rows.length)),
+				Doc.line(named(findingsHeading(s.section, s.rows.length), s.catalog)),
 				Doc.lines(s.rows, { wrap: false }),
 				Doc.line(s.remedy),
 			]);
@@ -700,7 +770,7 @@ export function syncCheckView(doc: SyncCheckDoc): Document {
 				? CHECK_FAILED_LABEL
 				: `The ${s.section} section could not be evaluated (${s.kind}, not a finding):`;
 		return Doc.section(undefined, [
-			Doc.line(heading),
+			Doc.line(named(heading, s.catalog)),
 			Doc.lines(
 				s.message.split("\n").map((line) => `  ${line}`),
 				{ wrap: false },

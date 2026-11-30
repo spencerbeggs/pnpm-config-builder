@@ -224,6 +224,39 @@ describe("interop groups with a locked member", () => {
 	);
 });
 
+// `@fix/bumped` is a workspace interop entry upgrade never moves; `peerdep`
+// 1.1.0 peers on `@fix/bumped` ^0.3.0, which its current 0.2.0 does not satisfy.
+const WORKSPACE_INTEROP = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    "@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0", strategy: "interop" }, source: "workspace" },
+    peerdep: { dependency: "^1.0.0", peer: { value: "^1.0.0", strategy: "interop" } },
+   },
+  },
+ },
+});
+`;
+const workspaceInteropResolver = makeStubResolver({
+	versions: { peerdep: ["1.0.0", "1.1.0"], "@fix/bumped": ["0.2.0", "0.3.0"] },
+	peerDependencies: { peerdep: { "1.1.0": { "@fix/bumped": "^0.3.0" } } },
+});
+
+describe("interop groups with an entry the run does not own", () => {
+	it.effect("upgrade holds an npm entry to what the workspace interop peer it never moves satisfies", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(WORKSPACE_INTEROP);
+			const out = yield* runUpgrade({ file, resolver: workspaceInteropResolver, workspaceResolver });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('peerdep: { dependency: "^1.0.0"');
+			expect(written).toContain('"@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0"');
+			expect(out.changed.map((r) => r.pkg)).not.toContain("@fix/bumped");
+		}).pipe(provideNodeFs),
+	);
+});
+
 describe("--family stays within the breaking line", () => {
 	it.effect("a 0.x member stays within its minor", () =>
 		Effect.gen(function* () {

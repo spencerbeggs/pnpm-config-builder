@@ -40,11 +40,15 @@ describe("rippleMismatches", () => {
 		}),
 	);
 
-	it.effect("floors the peer as lock-minor when the entry declares no strategy", () =>
+	// SOURCE's `@x/a` peer is the string "^0.4.0": hand-set, so never derived.
+	it.effect("keeps a hand-set string peer: only `peer: { value, strategy }` is derived", () =>
 		Effect.gen(function* () {
-			const { strategy: _strategy, ...noStrategy } = entryA();
-			const ripples = yield* rippleMismatches([noStrategy], new Map([["@x/a", "0.5.3"]]));
-			expect(ripples[0]?.peer).toBe("^0.5.0");
+			const { strategy: _strategy, ...handSet } = entryA();
+			const ripples = yield* rippleMismatches([handSet], new Map([["@x/a", "0.5.3"]]));
+			expect(ripples).toEqual([{ catalog: "x-y", pkg: "@x/a", from: "^0.4.5", to: "^0.5.3", peer: undefined }]);
+			const out = applyEdits(SOURCE, rippleEdits([handSet], ripples));
+			expect(out).toBe(SOURCE.replace('"^0.4.5"', '"^0.5.3"'));
+			expect(out).toContain('peer: "^0.4.0"');
 		}),
 	);
 

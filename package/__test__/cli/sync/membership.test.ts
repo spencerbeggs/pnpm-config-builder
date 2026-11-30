@@ -10,7 +10,7 @@ import type { ResolvedSync, SyncPair } from "../../../src/cli/sync/config.js";
 import {
 	checkMembership,
 	checkSyncMembership,
-	membershipMessage,
+	pairsMembershipMessage,
 	pluginPackageName,
 	publishableMembers,
 } from "../../../src/cli/sync/membership.js";
@@ -218,13 +218,29 @@ describe("checkSyncMembership", () => {
 	);
 });
 
-describe("membershipMessage", () => {
+describe("pairsMembershipMessage", () => {
+	const gap = (catalog: string, missing: readonly string[]) => ({
+		catalog,
+		result: { missing, publishable: missing, catalogued: [] },
+	});
+
 	it("names each missing package, the config and the workspace source instruction", () => {
-		const message = membershipMessage(["@x/b", "@x/c"], "/repo/src/config.ts");
+		const message = pairsMembershipMessage([gap("x", ["@x/b", "@x/c"])], "/repo/src/config.ts", false);
+		expect(message).toContain("Publishable packages missing from the catalog in /repo/src/config.ts:");
 		expect(message).toContain("@x/b");
 		expect(message).toContain("@x/c");
-		expect(message).toContain("/repo/src/config.ts");
 		expect(message).toContain("PnpmConfigPlugin(");
 		expect(message).toContain('source: "workspace"');
+	});
+
+	it("names each pair's catalog when the sync owns several, with the remedy once", () => {
+		const message = pairsMembershipMessage([gap("x", ["@x/b"]), gap("z", ["@z/e"])], "/repo/c.ts", true);
+		expect(message.split("\n")).toEqual([
+			'Publishable packages missing from catalog "x" in /repo/c.ts:',
+			"  - @x/b",
+			'Publishable packages missing from catalog "z" in /repo/c.ts:',
+			"  - @z/e",
+			'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.',
+		]);
 	});
 });

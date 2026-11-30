@@ -217,7 +217,7 @@ export const checkSyncMembership = Effect.fn("Sync.checkSyncMembership")(functio
 });
 
 /**
- * What to do about a membership gap: the last line of {@link membershipMessage}.
+ * What to do about a membership gap: the last line of {@link pairsMembershipMessage}.
  *
  * @internal
  */
@@ -225,14 +225,19 @@ export const MEMBERSHIP_REMEDY =
 	'Add an entry for each at the PnpmConfigPlugin(...) call site with `source: "workspace"`.';
 
 /**
- * The failure text for publishable packages the catalog does not name.
+ * The failure text for publishable packages a sync catalog does not name, for
+ * the pairs whose catalog misses one:
+ * a block per pair, each naming its catalog when `named` (the sync owns more
+ * than one), then the remedy once.
  *
  * @internal
  */
-export function membershipMessage(missing: readonly string[], configFile: string): string {
+export function pairsMembershipMessage(gaps: readonly PairMembership[], configFile: string, named: boolean): string {
 	return [
-		`Publishable packages missing from the catalog in ${configFile}:`,
-		...missing.map((name) => `  - ${name}`),
+		...gaps.flatMap((gap) => [
+			`Publishable packages missing from ${named ? `catalog "${gap.catalog}"` : "the catalog"} in ${configFile}:`,
+			...gap.result.missing.map((name) => `  - ${name}`),
+		]),
 		MEMBERSHIP_REMEDY,
 	].join("\n");
 }

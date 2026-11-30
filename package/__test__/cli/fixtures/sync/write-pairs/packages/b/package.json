@@ -1,0 +1,10 @@
+{
+  "name": "@x/b",
+  "version": "1.0.0",
+  "dependencies": {
+    "@x/a": "workspace:^"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
