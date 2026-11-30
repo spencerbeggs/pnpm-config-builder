@@ -94,7 +94,7 @@ A `catalog` gets divergence warnings, `upgrade` discovery and a `sync` pair nami
 `catalogs.<name>.families` declares release families: `{ name, members, exclude?, owners? }`, where `members` and `exclude` are exact entry names or globs over that catalog's entries. Every member must be an exact-version npm entry, a package belongs to one family, and a family name is unique across the config. A name that is no entry, or a glob that matches none, fails the build.
 
 * `upgrade --yes` and `--check` skip family members. `--check` lists a newer member as informational and still exits `0`, and its JSON document carries a `locked` array of those rows.
-* `upgrade --family <name>` (repeatable) moves each member of that family to its own newest version within its breaking line: the major from `1.0`, the minor for `0.x`.
+* `upgrade --family <name>` (repeatable) moves each member of that family to its own newest version within its breaking line: the major from `1.0`, the minor for `0.x`. A `0.0.x` member never moves under `--family`, because `^0.0.3` admits only `0.0.3`; pick its new version in the interactive table.
 * The interactive table shows each family as one group row whose members are selectable once it is opened.
 * Keep `families`, `members` and `exclude` as literal lists: `--family` refuses a list it cannot read statically.
 

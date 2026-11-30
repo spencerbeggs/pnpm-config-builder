@@ -119,7 +119,9 @@ catalogs: {
   as informational and still exits 0. `upgrade --yes --family <name>`
   (repeatable) moves each member to its newest version in its breaking line
   (the major, or the minor on 0.x). That moves versions, so it is the user's
-  to run.
+  to run. A 0.0.x member never moves under `--family` (`^0.0.3` admits only
+  `0.0.3`); it moves only when the user picks a version in the interactive
+  table.
 - `overridesFromCatalogs` no longer exists and fails the build. Declare a
   family with `owners`, or write `overrides`.
 

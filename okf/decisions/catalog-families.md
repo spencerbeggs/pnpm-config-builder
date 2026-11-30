@@ -9,7 +9,7 @@ tags:
   - release
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:30:13Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
@@ -19,6 +19,8 @@ sources:
     resource: ../../package/src/plugin/freeze.ts
   - id: install-test
     resource: ../../package/__test__/integration/families-install.int.test.ts
+  - id: glob-scratch
+    resource: scratch pnpm 12.24 workspace, run 2026-11-30
   - id: families-test
     resource: ../../package/__test__/plugin/families.test.ts
   - id: upgrade-families
@@ -31,7 +33,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: 15572be497d880ba
+    body: ee6ee9e5a95713f8
 ---
 
 # A catalog declares locked families whose overrides are scoped to their owners
@@ -52,15 +54,15 @@ graph-wide and rewrote the shipped catalog to the pinned version; no
 earlier Decision recorded it, so this one stands alone rather than
 superseding one.
 
-Two pnpm 12.24 facts were measured in a real install:[^install-test]
+Two pnpm 12.24 facts were measured in a real install:
 
 - **pnpm does not apply a parent-scoped override to a peer edge.**
   `own>is-number: 6.0.0` rewrote `own`'s declared peer range, but `own`
   still resolved the consumer's `is-number@7.0.0` and printed a peer
-  warning. A regular dependency edge (`dep>is-number`) was pinned.
+  warning. A regular dependency edge (`dep>is-number`) was pinned.[^install-test]
 - **pnpm accepts a glob parent selector.** `own-*>is-number` and
   `@own/*>is-number` pinned the matching edges and left non-matching
-  controls untouched.
+  controls untouched.[^glob-scratch]
 
 ## Decision
 
@@ -141,7 +143,8 @@ owners? }`, resolved at build time by `resolveFamilies`:[^families][^catalogs]
   computes an unlocked member's in-range tier over what a caret on its
   current version admits: the major from 1.0, the minor for 0.x, so a 0.74
   member never moves to 0.9x unattended, and a stable member never takes a
-  prerelease.[^plan] That keeps "never a major unattended" from
+  prerelease.[^plan] A 0.0.x member never moves under `--family`: `^0.0.3`
+  admits only `0.0.3`, so moving it is an interactive choice. That keeps "never a major unattended" from
   [major bumps are interactive-only](major-bumps-interactive-only.md), and
   narrows it further on 0.x.
 - **`--family` reads families statically and literally.** When any
@@ -164,4 +167,5 @@ owners? }`, resolved at build time by `resolveFamilies`:[^families][^catalogs]
 [^install-test]: `package/__test__/integration/families-install.int.test.ts`
 [^upgrade-families]: `package/__test__/cli/upgrade-families.int.test.ts`
 [^plan]: `package/src/cli/plan.ts`
+[^glob-scratch]: scratch pnpm 12.24 workspace, run 2026-11-30
 [^owner]: conversation with the repository owner

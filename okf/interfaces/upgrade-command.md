@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:30:13Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: c08282e8eb7299dc
+    body: cd733fb7dc1c4076
 ---
 
 # upgrade command
@@ -63,7 +63,8 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
   family under `--yes`, `--check` and `--dry-run`, and open its group in the
   interactive table. Each member moves to its own newest version within its
   breaking line: the major from 1.0, the minor for 0.x, never a prerelease
-  from a stable pin. Without it, `--yes` and `--check` skip every family
+  from a stable pin. A 0.0.x member never moves under `--family`, because
+  `^0.0.3` admits only `0.0.3`; move it interactively. Without it, `--yes` and `--check` skip every family
   member. A name no family carries is a usage error (exit `64`) listing the
   declared names; so is any `--family` when a catalog's `families`, or a
   family's `members` or `exclude`, is not a literal list ("could not read

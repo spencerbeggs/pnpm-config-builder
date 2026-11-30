@@ -49,7 +49,7 @@ const plugin: ReturnType<typeof PnpmConfigPlugin> = PnpmConfigPlugin({
       },
     },
   },
-  sync: { catalog: "acme", members: { scope: "@acme/*" } },
+  sync: { catalogs: [{ catalog: "acme", members: { scope: "@acme/*" } }] },
 });
 
 export default plugin;
