@@ -1,12 +1,15 @@
 import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
-import { Data, Effect, Predicate, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 import { normalizeCatalogs } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
 import { pinCatalogs, resolveOverrides } from "./overrides-from-catalogs.js";
+import { isWrappedField } from "./second-forms.js";
+
+export { isWrappedField };
 
 /**
  * Typed failure for invalid plugin configuration, surfaced as a build error.
@@ -80,25 +83,6 @@ const SUCCESSOR_HINTS: Readonly<Record<string, string>> = {
 
 /** Config keys that are not pnpm settings: the plugin's own metadata and directives. */
 const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs", "sync"]);
-
-/** Keys recognized by the wrapped `{ value, enforcement?, excludeByRepo? }` form. */
-const WRAPPED_KEYS = new Set(["value", "enforcement", "excludeByRepo"]);
-
-/**
- * True only when `input` is the wrapped `{ value, enforcement?, excludeByRepo? }`
- * form: a `value` key and no foreign keys. This disambiguates from a
- * record-valued field that happens to contain a `value` key (e.g.
- * `overrides: { value: ">=1", lodash: ">=4" }`), which has keys outside the
- * recognized set and is therefore treated as a bare value. The single
- * definition of "wrapped" — the CLI's static readers use it too.
- *
- * @internal
- */
-export function isWrappedField(input: unknown): input is { value: unknown } {
-	if (!Predicate.isObject(input)) return false;
-	const keys = Object.keys(input);
-	return keys.includes("value") && keys.every((k) => WRAPPED_KEYS.has(k));
-}
 
 function normalizeField(input: unknown): FieldDecl {
 	if (isWrappedField(input)) {
