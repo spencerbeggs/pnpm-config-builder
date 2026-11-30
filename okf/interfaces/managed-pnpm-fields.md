@@ -7,7 +7,7 @@ x-okfit-kind: config
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:23:27Z
+  at: 2026-11-30T20:24:51Z
 sources:
   - id: descriptors
     resource: ../../package/src/registry.ts
@@ -17,7 +17,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: bdc80dc1a5e67605
+    body: bfe952d84fbf5f06
 ---
 
 # Managed pnpm fields
@@ -86,8 +86,8 @@ desugars at build time into the shape pnpm's hook receives (see
 `catalog` is a full default catalog: it is folded into `catalogs.default`
 before `normalizeCatalogs`, so the `:exact` and `:peers` variants,
 `overridesFromCatalogs` pinning and `upgrade` discovery apply to it, and the
-shipped payload never contains a `catalog` key. Its `catalog` row above is a
-policy row the nested and flat forms both pass through, not a key that
+shipped payload never contains a `catalog` key. The `catalog` row in the Resolution table is a
+policy row that the nested and flat forms both pass through, not a key that
 reaches pnpm. The twin settings are managed in their own right, and a
 sub-key together with its twin fails the build.
 

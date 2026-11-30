@@ -27,7 +27,7 @@ task touches the area it covers; do not load the bundle by default.
   managed pnpm settings), `cli.md` (`upgrade`, `export`, `preview`, `sync`),
   `patches.md` (patch discovery and path rewrite). Load the matching module
   before editing `package/src/**` under that area.
-- `okf/decisions/` (26, two deprecated) — a choice made, the alternatives
+- `okf/decisions/` (27, two deprecated) — a choice made, the alternatives
   rejected, and why. Load before changing something that looks arbitrary —
   e.g. why builds never write (`builds-never-write.md`), why Effect is fenced
   to build time (`effect-at-build-time-only.md`), why every pnpm setting's
