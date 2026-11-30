@@ -7,6 +7,6 @@
 * [freeze](freeze.md) - The single build-time step where Effect runs, validating a plugin author's declared config and emitting \`{ base, manifest, name }\`.
 * [interop group](interop-group.md) - The set of interop-marked packages within one catalog, reconciled against each other's peerDependencies — with the ceiling/floor vocabulary that describes the reconciliation.
 * [manifest](manifest.md) - The field→{ strategy, enforcement, options? } map freeze produces — not a package manifest or package.json.
-* [materialize](materialize.md) - Two related senses — normalizeCatalogs materializing a \`\<name>:peers\` catalog from declared peer values, and the upgrade CLI materializing a missing peer literal into the config source.
+* [materialize](materialize.md) - normalizeCatalogs materializing a \`\<name>:peers\` (or \`\<name>:exact\`) catalog from the values a catalog declaration carries.
 * [owner](owner.md) - A package-name glob on a family whose regular dependency edges into the family's members are pinned by a generated \`\<owner>>\<member>\` override; it never pins a peer edge.
 * [strategy](strategy.md) - A pure (base, local, ctx) => { merged, divergences } function that only detects divergence — and the unrelated PeerStrategy CLI concept that shares the word.

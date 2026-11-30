@@ -25,6 +25,7 @@
 * Updated sync command
 * Added sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
 * Updated upgrade command
+* Updated materialize
 
 ## 2026-11-29
 

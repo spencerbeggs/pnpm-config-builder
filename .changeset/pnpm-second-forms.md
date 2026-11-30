@@ -33,6 +33,7 @@ A catalog entry is now a bare dependency string or `{ dependency, peer?, source?
 | --- | --- |
 | `range` | `dependency` |
 | `strategy` on the entry | `peer.strategy`, as `peer: { value, strategy }` |
+| `{ range, strategy }` with no `peer` | `{ dependency, peer: { value, strategy } }`: write the peer `value` too, since a strategy now lives only on a peer |
 | `source: "registry"` | `source: "npm"`, or omit it |
 | `overridesFromCatalogs` | `families` with `owners` on the catalog, or plain `overrides` |
 | `sync.catalog` with `sync.members` | `sync.catalogs: [{ catalog, members }]` (the one-pair shorthand still works) |
@@ -51,9 +52,17 @@ catalogs: {
 sync: { catalogs: [{ catalog: "effect", members: { scope: "@acme/*" } }] },
 ```
 
+### New build refusals for catalogs, sync members and overrides
+
+* **Unknown keys.** Each level of a catalog is a closed key set: a declaration takes `packages`, `exact` and `families`, an entry `dependency`, `peer`, `source` and `exact`, an object `peer` `value` and `strategy`, and a family `name`, `members`, `exclude` and `owners`. Any other key fails the build with a `ConfigError` naming the key, where it sits and the nearest valid key, so `{ dependency: "^1.2.0", soruce: "workspace" }` no longer ships as an npm entry, and `peer: { value, stratgy: "lock" }` no longer becomes a hand-set peer.
+* **A global override that contradicts a family.** An authored `overrides` selector with no parent whose target is a family member, and whose value is not that member's exact version, fails the build. A parent-scoped selector, such as `@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared`, still builds.
+* **A sync member catalogued from npm.** `sync`, `sync --check` and `sync --local` report a publishable member in a pair's `members.scope` whose entry in that pair's catalog is not `source: "workspace"` as a membership finding (exit `1`), naming the package and catalog. Set `source: "workspace"` on the entry, or add the package to `members.exclude`.
+
 ### `overridesFromCatalogs` is removed
 
 A config that sets `overridesFromCatalogs` fails the build. It pinned every selected member graph-wide and rewrote the shipped catalog to the pinned version. Declare a family with `owners` instead: each owner glob pins the members on its own regular dependency edges only (`"<owner>><member>": "<version>"`), and every other package keeps its own resolution. pnpm never applies an override to a peer edge, so a member an owner reaches through a peer is fixed by the consumer's own `catalog:` dependency, which a family member's exact version already pins. Any graph-wide pin you relied on, such as a global `@effect/tsgo` pin, must now be written as a plain `overrides` entry. Served catalog values are no longer rewritten at build time.
+
+The public type `OverridesFromCatalogs` is no longer exported.
 
 `peerDependencyRules.allowedVersionsFromCatalogs` reads `dependency` and derives rules only from exact entries, so once a family's members are exact it starts emitting rules for them, for example `@effect/x@4.1.7>effect` where a `~4.1.7` entry emitted nothing before.
 
@@ -91,7 +100,7 @@ A `catalog` gets divergence warnings, `upgrade` discovery and a `sync` pair nami
 
 ### Locked catalog families
 
-`catalogs.<name>.families` declares release families: `{ name, members, exclude?, owners? }`, where `members` and `exclude` are exact entry names or globs over that catalog's entries. Every member must be an exact-version npm entry, a package belongs to one family, and a family name is unique across the config. A name that is no entry, or a glob that matches none, fails the build.
+`catalogs.<name>.families` declares release families: `{ name, members, exclude?, owners? }`, typed by the new `CatalogFamily` export, where `members` and `exclude` are exact entry names or globs over that catalog's entries. Every member must be an exact-version npm entry, a package belongs to one family, and a family name is unique across the config. A name that is no entry, or a glob that matches none, fails the build.
 
 * `upgrade --yes` and `--check` skip family members. `--check` lists a newer member as informational and still exits `0`, and its JSON document carries a `locked` array of those rows.
 * `upgrade --family <name>` (repeatable) moves each member of that family to its own newest version within its breaking line: the major from `1.0`, the minor for `0.x`. A `0.0.x` member never moves under `--family`, because `^0.0.3` admits only `0.0.3`; pick its new version in the interactive table.

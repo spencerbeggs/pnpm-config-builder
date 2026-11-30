@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:49:44Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -25,7 +25,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 6f9d013a5ac8d936
+    body: 0a9a125cfe1fb7f9
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -119,6 +119,17 @@ the default enforcement per field.[^define-plugin]
   `local` does not accept it. The build reads it for one check only: a
   `source: "workspace"` entry in a catalog no sync pair owns (or any, with no
   `sync` block) fails the build. See [sync config](#the-sync-block) below.
+- Every catalog level is a closed key set, and an unknown key fails the
+  build naming the key, its catalog, package or family, and the nearest
+  valid key: a declaration takes `packages`, `exact` and `families`, an
+  entry `dependency`, `peer`, `source` and `exact`, an object peer `value`
+  and `strategy`, and a family `name`, `members`, `exclude` and `owners`.
+  The removed keys keep their own messages.
+- An authored global `overrides` selector (no parent) whose target is a
+  family member and whose value is not the member's exact version fails the
+  build; a parent-scoped selector, such as
+  `@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared`, always
+  builds.
 - `name: string` (`package/src/define-plugin.ts`) is a required
   top-level field — plugin metadata, never written to
   `pnpm-workspace.yaml` and not a descriptor field; see
@@ -177,7 +188,8 @@ Each pair's `members` (`SyncMembers`) takes:
   scope is considered.
 - `members.exclude?: string[]` — package names or globs over names left out
   of the scope. The plugin's own package is always excluded. A package
-  matching two pairs' scopes fails membership.
+  matching two pairs' scopes fails membership, and so does a member its
+  pair's catalog names without `source: "workspace"`.
 
 The rest is shared by every pair:
 

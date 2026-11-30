@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/sync.ts
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:49:44Z
 sources:
   - id: sync-ts
     resource: ../../package/src/cli/commands/sync.ts
@@ -25,7 +25,7 @@ tags:
   - config
 x-okfit-integrity:
   generated:
-    body: 33db32f440a28240
+    body: 913517554b2d0900
 ---
 
 # sync command
@@ -64,7 +64,10 @@ interop entry still joins its group, pinned at its current version. See
 Membership is checked per pair: the publishable workspace packages
 (`publishConfig.access` is `"public"`, never the `private` flag) matching
 the pair's `members.scope`, less `members.exclude` and the plugin's own
-package, that the pair's catalog does not carry. A pair's catalog the config
+package, that the pair's catalog does not carry, or carries without
+`source: "workspace"` (a finding naming the package and catalog; `--check`
+and `--local` show it as a `- <name> (set source: "workspace")` row, and
+a write-mode `MembershipError` lists it in `notWorkspace`). A pair's catalog the config
 does not declare is an error, not an empty set; so is a `members.scope`
 that matches no workspace package, and so is a package matching two pairs'
 scopes (`SyncWorkspaceError`, exit 1).

@@ -9,7 +9,7 @@ tags:
   - dx
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:49:44Z
 sources:
   - id: sync-config
     resource: ../../package/src/cli/sync/config.ts
@@ -29,7 +29,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: 76e9ca9b2f76cad6
+    body: f4890db4af2926de
 ---
 
 # sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
@@ -69,7 +69,10 @@ failure the owner wanted ruled out.[^owner]
   tuple.[^sync-config][^define-plugin]
 - **The membership gate runs per pair.** Every publishable package matching
   a pair's `members.scope` (and `packages`) must be catalogued in that
-  pair's catalog. A package matching two pairs' scopes fails as a
+  pair's catalog, as a `source: "workspace"` entry: one catalogued from npm
+  is a finding too, naming the package and its catalog, since sync would
+  never move it and `upgrade` would read it from the registry. A package
+  matching two pairs' scopes fails as a
   `SyncWorkspaceError` (exit 1), like other membership failures found by
   reading the workspace. Packages no scope matches are not sync's concern.
 - **One run, one changeset, one commit.** A plain `sync` runs one upgrade
@@ -83,7 +86,11 @@ failure the owner wanted ruled out.[^owner]
   sync pair owns fails `freeze`, naming the entry and the pair to add, or
   `source: "npm"`; with no `sync` block at all, any workspace entry fails.
   `freeze` already reads `sync` as a plugin key, so every build and every
-  `pnpm install` enforces it.[^freeze]
+  `pnpm install` enforces it.[^freeze] Beside it, `freeze` refuses an
+  unknown key on a catalog declaration, entry, object peer or family
+  (`soruce: "workspace"` would otherwise ship an npm entry no one moves),
+  and an authored global override that contradicts a family member's exact
+  version (see [catalog families](catalog-families.md)).
 - **`sync --local`** excludes every synced catalog and its `:peers` and
   `:exact` twins by default.
 

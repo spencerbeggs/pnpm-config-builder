@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-11-30T23:49:44Z
 sources:
   - id: plugin-index
     resource: ../../package/src/plugin/index.ts
@@ -19,7 +19,7 @@ sources:
     resource: ../../package/src/plugin/families.ts
 x-okfit-integrity:
   generated:
-    body: 01dfd325b6a52cba
+    body: b2f41c8c4dd13adb
 ---
 
 # Plugin engine
@@ -79,7 +79,17 @@ never rewritten: members are exact by rule. `freeze` refuses
 `overridesFromCatalogs` and the earlier entry keys (`range`, an entry-level
 `strategy`, `source: "registry"`), each naming its replacement, and refuses
 a `source: "workspace"` entry in a catalog no `sync` pair owns, reading
-`sync` (a plugin key that never reaches `base`) for that one check. See
+`sync` (a plugin key that never reaches `base`) for that one check. After
+the earlier keys it refuses any key a level does not read: a catalog
+declaration takes `packages`, `exact` and `families`, an entry
+`dependency`, `peer`, `source` and `exact`, an object peer `value` and
+`strategy`, and a family `name`, `members`, `exclude` and `owners`; the
+message names the key, where it sits and the nearest valid key
+(`Fmt.suggest`). It also refuses an authored global `overrides` selector
+(no parent, parsed with `OverrideKey`) whose target is a family member and
+whose value is not the member's exact version (`contradictingOverride`); a
+parent-scoped selector always builds. The CLI's static reader stays
+tolerant of all three: the build is the gate. See
 [catalog families](../decisions/catalog-families.md),
 [catalog entry outputs](../decisions/catalog-entry-outputs.md) and
 [sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).[^freeze]

@@ -9,7 +9,7 @@ tags:
   - release
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:31Z
+  at: 2026-11-30T23:49:44Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
@@ -31,7 +31,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: ed816848071fbee2
+    body: d5cf2dacdd97d1d7
 ---
 
 # A catalog declares locked families whose overrides are scoped to their owners
@@ -99,7 +99,17 @@ owners? }`, resolved at build time by `resolveFamilies`:[^families][^catalogs]
   `overrides`, and an authored selector wins over a generated one with the
   same canonical spelling (`OverrideKey` format), so pnpm never sees one
   selector twice.[^families] With only generated entries, `overrides` still
-  materializes.[^freeze]
+  materializes.[^freeze] An authored override cannot contradict a family,
+  though: a global selector (no parent) whose target is a member and whose
+  value is not the member's exact version fails the build, because it would
+  serve every edge, the consumer's own `catalog:` one included, a version
+  the family does not lock. A parent-scoped selector, such as
+  `@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared`, is the
+  author's exception for one parent and always builds.[^families]
+- **Every key is a known key.** A family takes `name`, `members`, `exclude`
+  and `owners` only; any other key (`owner`) fails the build, naming the
+  nearest valid key, as an unknown key on a catalog declaration, an entry
+  or an object peer does.[^freeze]
 - **`upgrade` moves a member only when asked.** `--yes` and `--check` skip
   members unless `--family <name>` (repeatable) names the family; `--check`
   lists a newer version for a locked member as informational, never drift.

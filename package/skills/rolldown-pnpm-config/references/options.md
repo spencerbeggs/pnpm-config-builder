@@ -34,7 +34,11 @@ dependency string (sourced from npm, no peer), or an object:
 The keys `range`, an entry-level `strategy` and `source: "registry"` fail the
 build, naming `dependency`, `peer.strategy` and `"npm"` instead. The removed
 top-level `overridesFromCatalogs` also fails the build, naming `families`
-with `owners`, or `overrides`.
+with `owners`, or `overrides`. Any other key outside a level's set fails the
+build too, naming the nearest valid key: a catalog takes `packages`, `exact`
+and `families`, an entry `dependency`, `peer`, `source` and `exact`, an
+object `peer` `value` and `strategy`, and a family `name`, `members`,
+`exclude` and `owners`.
 
 Catalog field `exact: true` also emits `<name>:exact`: each dependency with its
 operator stripped (`^0.34.0` becomes `0.34.0`). Only one comparator (`^`, `~`,
@@ -60,7 +64,9 @@ not be `"workspace"`. A package belongs to at most one family. `members`,
 `exclude` and `owners` must be lists, never strings. An owner override pins
 regular dependency edges only: pnpm never applies it to a peer edge, and no
 family override is graph-wide. An authored `overrides` selector wins over a
-generated one. `upgrade --yes` and `--check` skip members unless
+generated one, but a global authored selector (no parent) on a member must
+equal the member's exact version, or the build fails; a parent-scoped one
+(`<parent>><member>`) always builds. `upgrade --yes` and `--check` skip members unless
 `--family <name>` names their family; `--check` reports a newer member as
 informational. A family of one locks a standalone tool. Keep the lists
 literal: `upgrade --family` refuses a list it cannot read statically.
@@ -121,7 +127,9 @@ with more than one pair `commit.scope` is required. Every workspace entry's
 catalog needs a pair, or the build fails. `members.scope` and
 `members.exclude` match package names; an empty `members.scope` is a usage
 error (exit 64), and one that matches no workspace package, or a package two
-pairs' scopes both match, fails membership as a `SyncWorkspaceError`.
+pairs' scopes both match, fails membership as a `SyncWorkspaceError`. A
+member its pair's catalog names without `source: "workspace"` is a
+membership finding.
 `members.packages` matches workspace-relative paths. A member counts when
 its `publishConfig.access` is `"public"`; the plugin package is always
 excluded.

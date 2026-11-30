@@ -102,7 +102,7 @@ could be evaluated (resolution error, not drift)".
 | Section | Finding means | Do |
 | --- | --- | --- |
 | `versions` | A workspace entry of the section's `catalog` is behind its next release version | Expected on any branch with a changeset. The workflow runs `sync` on the release PR. Run `pnpm catalog:sync` only if the user asks |
-| `membership` | A publishable member in a pair's `members.scope` is not in that pair's catalog | Add an entry to that catalog at the `PnpmConfigPlugin(...)` call site with `source: "workspace"`, or add it to the pair's `members.exclude` if it must not be catalogued |
+| `membership` | A publishable member in a pair's `members.scope` is not in that pair's catalog, or is there without `source: "workspace"` (a row ending `(set source: "workspace")`) | Set `source: "workspace"` on that entry, or add an entry to that catalog at the `PnpmConfigPlugin(...)` call site with `source: "workspace"`, or add it to the pair's `members.exclude` if it must not be catalogued |
 | `floors` | The `.changeset/breaking-floor-*.md` files differ from what the plan derives | Run `sync` (the workflow does) |
 | `running-list` | `.changeset/catalog-sync.md` disagrees with the catalog (hand-edited, or carried over a merge) | Run `sync`; it rewrites the list. Do not hand-edit the list |
 | `ripples` | An entry is behind a version the plan releases only as a dependency bump | Run `sync` (the workflow does) |

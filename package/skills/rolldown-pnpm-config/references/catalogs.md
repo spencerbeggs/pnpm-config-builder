@@ -79,9 +79,9 @@ catalogs: {
   `sync.catalogs`, or set `source: "npm"`.
 - Never edit a workspace entry's `dependency` by hand. `sync` owns it.
 - Add every publishable workspace member in a pair's `members.scope` to that
-  pair's catalog, or leave it out explicitly with `members.exclude`. The
-  membership gate fails otherwise, and so does a package two pairs' scopes
-  both match.
+  pair's catalog with `source: "workspace"`, or leave it out explicitly with
+  `members.exclude`. The membership gate fails otherwise, an npm entry for a
+  member included, and so does a package two pairs' scopes both match.
 
 ## Families lock a release line
 

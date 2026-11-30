@@ -478,7 +478,7 @@ export function runUpgrade(opts: {
 	catalog?: string | readonly string[];
 	/** The source of the entries the run moves; `"npm"` by default. `sync` passes `"workspace"`. */
 	owns?: UpgradeOwnership;
-	/** Locked families to unlock (`--family`); their members move, each to its own latest in its major. */
+	/** Locked families to unlock (`--family`); their members move, each to its own latest within its breaking line (the major from 1.0, the minor for 0.x). */
 	families?: readonly string[];
 }): Effect.Effect<UpgradeRunResult, UpgradeError, FileSystem.FileSystem | Path.Path> {
 	return Effect.gen(function* () {
@@ -1202,7 +1202,7 @@ const checkFlag = Flag.Boolean("check").pipe(
 );
 const familyOption = Flag.String("family").pipe(
 	Flag.withDescription(
-		"Also move the members of this locked family, each to its newest version in its major (repeatable)",
+		"Also move the members of this locked family (repeatable), each to its newest version within its breaking line (the major from 1.0, the minor for 0.x)",
 	),
 	Flag.atLeast(0),
 );
