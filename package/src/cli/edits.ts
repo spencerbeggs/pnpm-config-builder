@@ -2,11 +2,28 @@ import type { CatalogEntry, PlannedEdit } from "./types.js";
 import { versionKeyOf } from "./version-key.js";
 import type { Decision } from "./walk-types.js";
 
+/**
+ * The text that inserts a peer after an entry's dependency literal: a
+ * `{ value, strategy }` peer when the entry carries a strategy, so the
+ * strategy keeps deriving it, and a hand-set string otherwise.
+ *
+ * @internal
+ */
+export function peerInsertText(entry: CatalogEntry, value: string): string {
+	return entry.strategy === undefined
+		? `, peer: ${JSON.stringify(value)}`
+		: `, peer: { value: ${JSON.stringify(value)}, strategy: ${JSON.stringify(entry.strategy)} }`;
+}
+
 /** The span-edit constructors for one catalog entry. @internal */
 export interface EntryEdits {
-	/** Rewrite the range literal. */
+	/** Rewrite the dependency literal. */
 	readonly range: (value: string) => PlannedEdit;
-	/** Set the peer: rewrite the existing literal, or insert `, peer: "..."` after the range. */
+	/**
+	 * Set the peer: rewrite the existing literal (an object peer's `value`), or
+	 * insert a peer after the dependency, as `{ value, strategy }` when the entry
+	 * carries a strategy so the strategy keeps deriving it.
+	 */
 	readonly setPeer: (value: string) => PlannedEdit;
 }
 
@@ -30,7 +47,7 @@ export function entryEdits(entry: CatalogEntry): EntryEdits {
 				? { span: entry.peer.span, text: JSON.stringify(value), pkg, versionKey, kind: "peer", value }
 				: {
 						span: [insertAt, insertAt],
-						text: `, peer: ${JSON.stringify(value)}`,
+						text: peerInsertText(entry, value),
 						pkg,
 						versionKey,
 						kind: "peer",
@@ -41,7 +58,7 @@ export function entryEdits(entry: CatalogEntry): EntryEdits {
 
 /**
  * Convert resolved decisions into span edits. A chosen upgrade rewrites the
- * range literal (and the existing peer literal when the candidate carries a
+ * dependency literal (and the existing peer literal when the candidate carries a
  * recomputed peerRange). A keep with peer drift rewrites only the peer literal
  * to the resync target.
  *

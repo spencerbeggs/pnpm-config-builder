@@ -30,7 +30,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  vitest: { range: "^4.0.0", peer: "^4.0.0", strategy: "lock-minor" },
+  vitest: { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -39,7 +39,7 @@ const DRIFT_SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
-  vitest: { range: "^4.2.3", peer: "^4.1.0", strategy: "lock-minor" },
+  vitest: { dependency: "^4.2.3", peer: { value: "^4.1.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -70,19 +70,19 @@ describe("interactive apply (headless)", () => {
 			});
 			const out = readFileSync(file, "utf8");
 			expect(out).toContain('typescript: "^5.9.3"');
-			expect(out).toContain('range: "^4.2.3"');
-			expect(out).toContain('peer: "^4.2.0"');
+			expect(out).toContain('dependency: "^4.2.3"');
+			expect(out).toContain('peer: { value: "^4.2.0"');
 			expect(result).toBe(2);
 		}).pipe(provideNodeFs),
 	);
 
-	it.effect("materializes a new peer literal when strategy is set but no peer exists", () =>
+	it.effect("rewrites an object peer's value alone when its dependency moves", () =>
 		Effect.gen(function* () {
 			const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
-  typescript: { range: "^5.9.0", strategy: "lock-minor" },
+  typescript: { dependency: "^5.9.0", peer: { value: "^5.8.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -100,8 +100,10 @@ export const plugin = PnpmConfigPlugin({
 				return countChangedDecisions(decisions);
 			});
 			const result = readFileSync(file, "utf8");
-			expect(result).toContain('range: "^5.9.3"');
-			expect(result).toContain('peer: "^5.9.0"'); // peer from in-range candidate: lock-minor(5.9.3) → ^5.9.0
+			// peer from in-range candidate: lock-minor(5.9.3) → ^5.9.0, its strategy kept in place
+			expect(result).toContain(
+				'typescript: { dependency: "^5.9.3", peer: { value: "^5.9.0", strategy: "lock-minor" } }',
+			);
 			expect(out).toBeGreaterThanOrEqual(1);
 		}).pipe(provideNodeFs),
 	);
@@ -126,9 +128,9 @@ export const plugin = PnpmConfigPlugin({
 			});
 			const out = readFileSync(file, "utf8");
 			// Range must be unchanged.
-			expect(out).toContain('range: "^4.2.3"');
+			expect(out).toContain('dependency: "^4.2.3"');
 			// Peer must be resynced to lock-minor of 4.2.3.
-			expect(out).toContain('peer: "^4.2.0"');
+			expect(out).toContain('peer: { value: "^4.2.0"');
 			// countChangedDecisions must count the resync as a change.
 			expect(result).toBe(1);
 		}).pipe(provideNodeFs),
@@ -142,7 +144,7 @@ describe("runUpgrade --yes path", () => {
 export const plugin = PnpmConfigPlugin({
 	name: "@test/cfg",
 	catalogs: { silk: { packages: {
-		vitest: { range: "^4.2.3", peer: "^4.1.0", strategy: "lock-minor" },
+		vitest: { dependency: "^4.2.3", peer: { value: "^4.1.0", strategy: "lock-minor" } },
 	} } },
 });
 `;
@@ -150,13 +152,13 @@ export const plugin = PnpmConfigPlugin({
 			const resolver = makeStubResolver({ versions: { vitest: ["4.2.3"] } }); // already newest, no upgrade
 			const result = yield* runUpgrade({ file, resolver });
 			const out = readFileSync(file, "utf8");
-			expect(out).toContain('range: "^4.2.3"'); // range unchanged
-			expect(out).toContain('peer: "^4.2.0"'); // drifted peer ^4.1.0 resynced to lock-minor of 4.2.3
+			expect(out).toContain('dependency: "^4.2.3"'); // range unchanged
+			expect(out).toContain('peer: { value: "^4.2.0"'); // drifted peer ^4.1.0 resynced to lock-minor of 4.2.3
 			expect(result.updated).toBe(1);
 		}).pipe(provideNodeFs),
 	);
 
-	it.effect("materializes a peer under --yes even when the package is already at its newest version", () =>
+	it.effect("skips an entry still written in the old shape under --yes, writing nothing", () =>
 		Effect.gen(function* () {
 			const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
@@ -167,12 +169,12 @@ export const plugin = PnpmConfigPlugin({
 });
 `;
 			const file = writeTmpConfig(SOURCE);
-			const resolver = makeStubResolver({ versions: { typescript: ["5.9.0"] } }); // already newest, no upgrade
+			const resolver = makeStubResolver({ versions: { typescript: ["5.9.0", "5.9.3"] } });
 			const result = yield* runUpgrade({ file, resolver });
-			const out = readFileSync(file, "utf8");
-			expect(out).toContain('range: "^5.9.0"'); // range unchanged
-			expect(out).toContain('peer: "^5.9.0"'); // peer materialized (lock-minor of 5.9.0)
-			expect(result.updated).toBe(1);
+			// The build refuses `range` and a top-level `strategy`; upgrade never reads them.
+			expect(readFileSync(file, "utf8")).toBe(SOURCE);
+			expect(result.updated).toBe(0);
+			expect(result.skipped).toEqual(["silk.typescript"]);
 		}).pipe(provideNodeFs),
 	);
 });
@@ -186,7 +188,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" },
+  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -215,7 +217,7 @@ export const plugin = PnpmConfigPlugin({
 
 			const out = readFileSync(file, "utf8");
 			expect(out).toContain('typescript: "^5.9.3"'); // the good bump still landed
-			expect(out).toContain('peer: "3.4.1"'); // the unsatisfiable "3.4.0" was NOT written
+			expect(out).toContain('peer: { value: "3.4.1"'); // the unsatisfiable "3.4.0" was NOT written
 			expect(summary).toContain("Rejected");
 			expect(summary).toContain("no published version of left-pad satisfies 3.4.0");
 		}).pipe(provideNodeFs),
@@ -233,8 +235,8 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" },
-  vitest: { range: "^4.0.0", peer: "^4.0.0", strategy: "lock-minor" },
+  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
+  vitest: { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -281,7 +283,7 @@ export const plugin = PnpmConfigPlugin({
 			const out = readFileSync(file, "utf8");
 			// left-pad's range AND peer are byte-identical to the source — a half-written
 			// package (new range, stale peer) is exactly the bug this test guards against.
-			expect(out).toContain('"left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" }');
+			expect(out).toContain('"left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } }');
 		}).pipe(provideNodeFs),
 	);
 
@@ -293,9 +295,9 @@ export const plugin = PnpmConfigPlugin({
 			yield* applyInteropAndDecisions(file, source, accepted, []);
 			const out = readFileSync(file, "utf8");
 			expect(out).toContain('typescript: "^5.9.3"'); // simple package: fully applied
-			expect(out).toContain('range: "^4.2.3"'); // vitest: range + peer both applied
-			expect(out).toContain('peer: "^4.2.0"');
-			expect(out).toContain('"left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" }'); // untouched
+			expect(out).toContain('dependency: "^4.2.3"'); // vitest: range + peer both applied
+			expect(out).toContain('peer: { value: "^4.2.0"');
+			expect(out).toContain('"left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } }'); // untouched
 		}).pipe(provideNodeFs),
 	);
 });
@@ -334,8 +336,8 @@ describe("dry run", () => {
 describe("interactive interop apply (headless)", () => {
 	const INTEROP_SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: { packages: {
- effect: { range: "^3.17.0", strategy: "interop" },
- "@effect/cli": { range: "^0.71.0", strategy: "interop" },
+ effect: { dependency: "^3.17.0", peer: { value: "^3.17.0", strategy: "interop" } },
+ "@effect/cli": { dependency: "^0.71.0", peer: { value: "^0.71.0", strategy: "interop" } },
 } } } });
 `;
 
@@ -381,10 +383,10 @@ export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: 
 			});
 
 			const out = readFileSync(file, "utf8");
-			expect(out).toContain('effect: { range: "^3.17.0"'); // anchor unchanged
-			expect(out).toContain('"@effect/cli": { range: "^0.70.0"'); // dependent held back
-			expect(out).toContain('peer: "^3.16.0"'); // effect peer floor from cli@0.70
-			expect(out).toContain('peer: "^0.70.0"'); // cli peer floor (its own resolved version)
+			expect(out).toContain('effect: { dependency: "^3.17.0"'); // anchor unchanged
+			expect(out).toContain('"@effect/cli": { dependency: "^0.70.0"'); // dependent held back
+			expect(out).toContain('peer: { value: "^3.16.0"'); // effect peer floor from cli@0.70
+			expect(out).toContain('peer: { value: "^0.70.0"'); // cli peer floor (its own resolved version)
 		}).pipe(provideNodeFs),
 	);
 
@@ -394,8 +396,8 @@ export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: 
 export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: {
  silk: { packages: { typescript: "^5.9.0" } },
  effect: { packages: {
-  effect: { range: "^3.17.0", strategy: "interop" },
-  "@effect/cli": { range: "^0.71.0", strategy: "interop" },
+  effect: { dependency: "^3.17.0", peer: { value: "^3.17.0", strategy: "interop" } },
+  "@effect/cli": { dependency: "^0.71.0", peer: { value: "^0.71.0", strategy: "interop" } },
  } },
 } });
 `;
@@ -431,8 +433,8 @@ export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: {
 
 			const out = readFileSync(file, "utf8");
 			expect(out).toContain('typescript: "^5.9.3"'); // non-interop in-range bump applied
-			expect(out).toContain('"@effect/cli": { range: "^0.70.0"'); // interop downgrade applied
-			expect(out).toContain('peer: "^3.16.0"');
+			expect(out).toContain('"@effect/cli": { dependency: "^0.70.0"'); // interop downgrade applied
+			expect(out).toContain('peer: { value: "^3.16.0"');
 		}).pipe(provideNodeFs),
 	);
 });

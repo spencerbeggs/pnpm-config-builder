@@ -46,8 +46,8 @@ describe("sync (write mode)", () => {
 			const root = scratch(configSource());
 			const result = yield* sync(root);
 			const config = read(root, CONFIG_PATH);
-			expect(config).toContain('"@x/a": { range: "^0.24.0"');
-			expect(config).toContain('"@x/b": { range: "^1.0.1", peer: "^1.0.0"');
+			expect(config).toContain('"@x/a": { dependency: "^0.24.0"');
+			expect(config).toContain('"@x/b": { dependency: "^1.0.1", peer: { value: "^1.0.0"');
 			expect(result.wrote).toBe(true);
 			expect(result.ripples.map((r) => `${r.pkg} ${r.from} -> ${r.to}`)).toEqual(["@x/b ^1.0.0 -> ^1.0.1"]);
 			expect(result.moves.map((m) => m.pkg)).toEqual(["@x/a", "@x/b"]);
@@ -110,7 +110,7 @@ describe("sync (write mode)", () => {
 			expect(result.floors).toBe(1);
 			expect(existsSync(join(root, ".changeset/breaking-floor-x-b.md"))).toBe(true);
 			expect(result.ripples.find((r) => r.pkg === "@x/b")?.to).toBe("^0.6.0");
-			expect(read(root, CONFIG_PATH)).toContain('"@x/b": { range: "^0.6.0", peer: "^0.6.0"');
+			expect(read(root, CONFIG_PATH)).toContain('"@x/b": { dependency: "^0.6.0", peer: { value: "^0.6.0"');
 		}).pipe(provideNodeFs),
 	);
 

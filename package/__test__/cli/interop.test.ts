@@ -261,7 +261,7 @@ describe("buildInteropEdits", () => {
 			peers: new Map([["@effect/cli", "^0.71.0"]]),
 		});
 		const edits = buildInteropEdits([e], result);
-		expect(edits).toEqual([{ span: [18, 18], text: ', peer: "^0.71.0"' }]);
+		expect(edits).toEqual([{ span: [18, 18], text: ', peer: { value: "^0.71.0", strategy: "interop" }' }]);
 	});
 
 	it("emits both a range edit and a peer insert when both change", () => {
@@ -273,7 +273,7 @@ describe("buildInteropEdits", () => {
 		const edits = buildInteropEdits([e], result);
 		expect(edits).toEqual([
 			{ span: [10, 18], text: '"^0.70.0"' },
-			{ span: [18, 18], text: ', peer: "^0.70.0"' },
+			{ span: [18, 18], text: ', peer: { value: "^0.70.0", strategy: "interop" }' },
 		]);
 	});
 

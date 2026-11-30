@@ -31,7 +31,7 @@ function trackingRegistry() {
 	};
 }
 
-function entry(pkg: string, range: string, source?: "registry" | "workspace", catalog = "effected"): CatalogEntry {
+function entry(pkg: string, range: string, source?: "npm" | "workspace", catalog = "effected"): CatalogEntry {
 	return {
 		catalog,
 		pkg,
@@ -181,8 +181,8 @@ export default PnpmConfigPlugin({
 	catalogs: {
 		effected: {
 			packages: {
-				"@fix/bumped": { range: "^0.2.0", peer: "^0.2.0", strategy: "lock-minor", source: "workspace" },
-				"@fix/other": { range: "^0.1.0" },
+				"@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0", strategy: "lock-minor" }, source: "workspace" },
+				"@fix/other": { dependency: "^0.1.0" },
 			},
 		},
 	},
@@ -203,7 +203,7 @@ export default PnpmConfigPlugin({
 	catalogs: {
 		onUpdate: () => {},
 		broken: {},
-		effected: { packages: { "@fix/bumped": { range: "^0.2.0", source: "workspace" } } },
+		effected: { packages: { "@fix/bumped": { dependency: "^0.2.0", source: "workspace" } } },
 	},
 });
 `;

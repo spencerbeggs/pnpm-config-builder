@@ -4,7 +4,7 @@ import { normalizeCatalogs } from "../../src/catalogs.js";
 describe("normalizeCatalogs", () => {
 	it("resolves bare and object specs to ranges in the base catalog", () => {
 		const out = normalizeCatalogs({
-			silk: { packages: { typescript: "^5.9.0", vitest: { range: "^4.0.0" } } },
+			silk: { packages: { typescript: "^5.9.0", vitest: { dependency: "^4.0.0" } } },
 		});
 		expect(out.silk).toEqual({ typescript: "^5.9.0", vitest: "^4.0.0" });
 	});
@@ -19,8 +19,8 @@ describe("normalizeCatalogs", () => {
 			silk: {
 				packages: {
 					typescript: "^5.9.0",
-					vitest: { range: "^4.2.3", peer: "^4.2.0", strategy: "lock-minor" },
-					effect: { range: "^3.2.0", peer: "^3.0.0" },
+					vitest: { dependency: "^4.2.3", peer: { value: "^4.2.0", strategy: "lock-minor" } },
+					effect: { dependency: "^3.2.0", peer: "^3.0.0" },
 				},
 			},
 		});
@@ -30,24 +30,21 @@ describe("normalizeCatalogs", () => {
 
 	it("does not emit the legacy camelCase peers name", () => {
 		const out = normalizeCatalogs({
-			silk: { packages: { vitest: { range: "^4.2.3", peer: "^4.2.0" } } },
+			silk: { packages: { vitest: { dependency: "^4.2.3", peer: "^4.2.0" } } },
 		});
 		expect(out["silk:peers"]).toEqual({ vitest: "^4.2.0" });
 		expect(out.silkPeers).toBeUndefined();
-	});
-
-	it("emits no peer entry for a package with strategy but no materialized peer", () => {
-		const out = normalizeCatalogs({
-			silk: { packages: { vitest: { range: "^4.2.3", strategy: "lock-minor" } } },
-		});
-		expect(out["silk:peers"]).toBeUndefined();
 	});
 
 	it("does not leak the source field into the emitted catalog", () => {
 		const out = normalizeCatalogs({
 			effected: {
 				packages: {
-					"@effected/app": { range: "^0.7.0", peer: "^0.7.0", strategy: "lock-minor", source: "workspace" },
+					"@effected/app": {
+						dependency: "^0.7.0",
+						peer: { value: "^0.7.0", strategy: "lock-minor" },
+						source: "workspace",
+					},
 				},
 			},
 		});
@@ -84,6 +81,29 @@ describe("normalizeCatalogs", () => {
 	});
 });
 
+describe("normalizeCatalogs: the entry shape", () => {
+	it("normalizes dependency into the served catalog", () => {
+		const out = normalizeCatalogs({
+			c: { packages: { a: { dependency: "^1.2.0", peer: { value: "^1.2.0", strategy: "lock-minor" } } } },
+		});
+		expect(out.c).toEqual({ a: "^1.2.0" });
+		expect(out["c:peers"]).toEqual({ a: "^1.2.0" });
+	});
+
+	it("a bare-string peer is served as written", () => {
+		const out = normalizeCatalogs({ c: { packages: { a: { dependency: "^1.2.3", peer: "^1.0.0" } } } });
+		expect(out.c).toEqual({ a: "^1.2.3" });
+		expect(out["c:peers"]).toEqual({ a: "^1.0.0" });
+	});
+
+	it("exact: true derives from dependency", () => {
+		const out = normalizeCatalogs({
+			c: { exact: true, packages: { a: { dependency: "^1.2.3", peer: { value: "^1.2.0", strategy: "lock-minor" } } } },
+		});
+		expect(out["c:exact"]).toEqual({ a: "1.2.3" });
+	});
+});
+
 describe("normalizeCatalogs: the exact variant", () => {
 	it("emits no exact catalog unless the declaration opts in", () => {
 		const out = normalizeCatalogs({ effected: { packages: { effect: "~4.1.3" } } });
@@ -95,7 +115,7 @@ describe("normalizeCatalogs: the exact variant", () => {
 			effected: {
 				exact: true,
 				packages: {
-					effect: { range: "~4.1.3", peer: "~4.1.0", strategy: "lock-minor" },
+					effect: { dependency: "~4.1.3", peer: { value: "~4.1.0", strategy: "lock-minor" } },
 					"@effected/npm": "^0.34.0",
 					"@effect/tsgo": "0.51.1",
 					eq: "=1.2.3",
@@ -135,7 +155,7 @@ describe("normalizeCatalogs: the exact variant", () => {
 
 	it("takes an explicit exact value for a range that names no single version", () => {
 		const out = normalizeCatalogs({
-			c: { exact: true, packages: { wide: { range: ">=1.2.0 <2.0.0", exact: "1.4.2" } } },
+			c: { exact: true, packages: { wide: { dependency: ">=1.2.0 <2.0.0", exact: "1.4.2" } } },
 		});
 		expect(out["c:exact"]).toEqual({ wide: "1.4.2" });
 		expect(out.c).toEqual({ wide: ">=1.2.0 <2.0.0" });
@@ -143,46 +163,46 @@ describe("normalizeCatalogs: the exact variant", () => {
 
 	it("leaves out an entry marked exact: false", () => {
 		const out = normalizeCatalogs({
-			c: { exact: true, packages: { a: "^1.0.0", wide: { range: "*", exact: false } } },
+			c: { exact: true, packages: { a: "^1.0.0", wide: { dependency: "*", exact: false } } },
 		});
 		expect(out["c:exact"]).toEqual({ a: "1.0.0" });
 	});
 
 	it("rejects an explicit exact value on a derivable range, which upgrade would leave stale", () => {
 		expect(() =>
-			normalizeCatalogs({ c: { exact: true, packages: { a: { range: "^1.0.0", exact: "1.0.0" } } } }),
+			normalizeCatalogs({ c: { exact: true, packages: { a: { dependency: "^1.0.0", exact: "1.0.0" } } } }),
 		).toThrow(/"a".*derives its exact version/);
 	});
 
 	it.each(["^1.2", "~1.2", "1.x", "1"])(
 		"rejects an explicit exact value on %j, a partial range upgrade rewrites, so the build survives an upgrade",
 		(range) => {
-			expect(() => normalizeCatalogs({ c: { exact: true, packages: { a: { range, exact: "1.2.0" } } } })).toThrow(
-				/"a".*which upgrade rewrites/,
-			);
+			expect(() =>
+				normalizeCatalogs({ c: { exact: true, packages: { a: { dependency: range, exact: "1.2.0" } } } }),
+			).toThrow(/"a".*which upgrade rewrites/);
 		},
 	);
 
 	it("asks for a full version, not an exact value, on a partial range with no escape", () => {
 		expect(() => normalizeCatalogs({ c: { exact: true, packages: { a: "^1.2" } } })).toThrow(
-			/"a" has range "\^1\.2".*write the range as a full version/,
+			/"a" has dependency "\^1\.2".*write the dependency as a full version/,
 		);
 	});
 
 	it("rejects an explicit exact value that is not a plain version", () => {
-		expect(() => normalizeCatalogs({ c: { exact: true, packages: { a: { range: "*", exact: "^1.0.0" } } } })).toThrow(
-			/"a".*not a plain version/,
-		);
+		expect(() =>
+			normalizeCatalogs({ c: { exact: true, packages: { a: { dependency: "*", exact: "^1.0.0" } } } }),
+		).toThrow(/"a".*not a plain version/);
 	});
 
 	it("rejects a per-entry exact on a catalog that has not opted in", () => {
-		expect(() => normalizeCatalogs({ c: { packages: { a: { range: "*", exact: false } } } })).toThrow(
+		expect(() => normalizeCatalogs({ c: { packages: { a: { dependency: "*", exact: false } } } })).toThrow(
 			/catalog "c".*does not set exact: true/,
 		);
 	});
 
 	it("emits no exact catalog when every entry is left out", () => {
-		const out = normalizeCatalogs({ c: { exact: true, packages: { a: { range: "*", exact: false } } } });
+		const out = normalizeCatalogs({ c: { exact: true, packages: { a: { dependency: "*", exact: false } } } });
 		expect(out["c:exact"]).toBeUndefined();
 	});
 });

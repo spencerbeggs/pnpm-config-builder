@@ -6,8 +6,8 @@ export const plugin = PnpmConfigPlugin({
   silk: {
    packages: {
     typescript: "^5.9.0",
-    vitest: { range: "^4.0.0", peer: "^4.0.0", strategy: "lock-minor" },
-    effect: { range: ">=3 <4" },
+    vitest: { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock-minor" } },
+    effect: { dependency: ">=3 <4" },
    },
   },
  },

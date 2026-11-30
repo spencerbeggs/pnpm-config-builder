@@ -20,7 +20,7 @@ const CLEAN = fileURLToPath(new URL("./fixtures/workspace-next/", import.meta.ur
 const workspaceConfig = (pkg: string, range: string) => `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
- catalogs: { effected: { packages: { "${pkg}": { range: "${range}", source: "workspace" } } } },
+ catalogs: { effected: { packages: { "${pkg}": { dependency: "${range}", source: "workspace" } } } },
 });
 `;
 

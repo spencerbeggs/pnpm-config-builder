@@ -90,7 +90,11 @@ export interface PluginConfig {
 	 * @public
 	 */
 	readonly name: string;
-	/** The catalogs to inject into pnpm config, keyed by catalog name. */
+	/**
+	 * The catalogs to inject into pnpm config, keyed by catalog name. Each entry
+	 * is a dependency string or `{ dependency, peer, source, exact }`; `range`,
+	 * an entry-level `strategy` and `source: "registry"` fail the build.
+	 */
 	readonly catalogs: Record<string, CatalogDeclaration>;
 	/**
 	 * Configuration for `rolldown-pnpm-config sync`. Read statically by the CLI;

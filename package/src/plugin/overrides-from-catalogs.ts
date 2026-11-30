@@ -2,7 +2,7 @@ import { OverrideKey } from "@effected/pnpm";
 import { VersionSpecifier } from "@effected/semver";
 import { Glob, Option, Predicate, Result } from "effect";
 import type { CatalogDeclaration } from "../catalogs.js";
-import { rangeOf } from "../catalogs.js";
+import { dependencyOf } from "../catalogs.js";
 
 /**
  * A directive that derives pnpm `overrides` from a catalog, so every member of
@@ -145,7 +145,7 @@ function deriveOne(
 	const pins: Pin[] = [];
 	for (const [name, spec] of Object.entries(decl.packages)) {
 		if (!isIncluded(name) || isExcluded(name)) continue;
-		const parsed = Result.getOrNull(VersionSpecifier.parseResult(rangeOf(spec)));
+		const parsed = Result.getOrNull(VersionSpecifier.parseResult(dependencyOf(spec)));
 		// A caret line cannot name a prerelease, and widening a compound range to
 		// one version would pin more than the author asked for — so both are
 		// skipped, never widened.

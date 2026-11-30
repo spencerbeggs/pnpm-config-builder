@@ -6,12 +6,13 @@ export interface CatalogEntry {
 	readonly pkg: string;
 	readonly currentRange: string;
 	readonly operator: "^" | "~" | "";
-	/** Byte offsets [start, end) of the range string literal, including quotes. */
+	/** Byte offsets [start, end) of the dependency string literal, including quotes. */
 	readonly rangeSpan: readonly [number, number];
-	/** Present when the package declares a materialized peer literal. */
+	/** Present when the entry declares a peer: the literal, or an object peer's `value` literal. */
 	readonly peer?: { readonly value: string; readonly span: readonly [number, number] };
+	/** The object peer's `strategy`; absent for a hand-set string peer. */
 	readonly strategy?: PeerStrategy;
-	/** Where the range resolves from; absent means the registry. */
+	/** Where the next range resolves from; absent means npm. */
 	readonly source?: VersionSource;
 }
 

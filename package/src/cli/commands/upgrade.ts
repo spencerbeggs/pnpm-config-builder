@@ -457,7 +457,7 @@ export function runUpgrade(opts: {
 				pkg: entry.pkg,
 				from: entry.currentRange,
 				...(to !== undefined ? { to } : {}),
-				source: entry.source ?? "registry",
+				source: entry.source ?? "npm",
 			});
 		};
 

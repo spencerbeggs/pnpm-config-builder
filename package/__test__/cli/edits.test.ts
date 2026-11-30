@@ -58,7 +58,14 @@ describe("buildEdits", () => {
 		const d: Decision = { item: item(e), chosen: cand({ range: "^1.2.0", peerRange: "^1.2.0" }) };
 		expect(buildEdits([d])).toEqual([
 			{ span: [10, 18], text: '"^1.2.0"', pkg: "x", versionKey: "x", kind: "range", value: "^1.2.0" },
-			{ span: [18, 18], text: ', peer: "^1.2.0"', pkg: "x", versionKey: "x", kind: "peer", value: "^1.2.0" },
+			{
+				span: [18, 18],
+				text: ', peer: { value: "^1.2.0", strategy: "lock-minor" }',
+				pkg: "x",
+				versionKey: "x",
+				kind: "peer",
+				value: "^1.2.0",
+			},
 		]);
 	});
 
@@ -69,7 +76,14 @@ describe("buildEdits", () => {
 			chosen: cand({ kind: "keep", range: "^1.0.0" }),
 		};
 		expect(buildEdits([d])).toEqual([
-			{ span: [18, 18], text: ', peer: "^1.0.0"', pkg: "x", versionKey: "x", kind: "peer", value: "^1.0.0" },
+			{
+				span: [18, 18],
+				text: ', peer: { value: "^1.0.0", strategy: "lock-minor" }',
+				pkg: "x",
+				versionKey: "x",
+				kind: "peer",
+				value: "^1.0.0",
+			},
 		]);
 	});
 

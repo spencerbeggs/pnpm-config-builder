@@ -18,7 +18,7 @@ export const plugin = PnpmConfigPlugin({
  catalogs: {
   effected: {
    packages: {
-    "@fix/bumped": { range: "${range}", peer: "${peer}", strategy: "lock-minor", source: "workspace" },
+    "@fix/bumped": { dependency: "${range}", peer: { value: "${peer}", strategy: "lock-minor" }, source: "workspace" },
    },
   },
  },
@@ -35,8 +35,8 @@ describe("workspace-sourced entries on the non-interactive path", () => {
 			const file = writeTmpConfig(config("^0.2.0", "^0.2.0"));
 			const out = yield* runUpgrade({ file, resolver: registry, workspaceResolver: makeWorkspaceResolver(FIXTURE) });
 			const result = readFileSync(file, "utf8");
-			expect(result).toContain('range: "^0.3.0"');
-			expect(result).toContain('peer: "^0.3.0"');
+			expect(result).toContain('dependency: "^0.3.0"');
+			expect(result).toContain('peer: { value: "^0.3.0"');
 			expect(out.changed).toEqual([
 				{
 					name: "effected.@fix/bumped",
@@ -96,11 +96,11 @@ describe("checkOutcome", () => {
 		// rows track the workspace and which track the registry.
 		const out = checkOutcome([
 			{ name: "effected.@fix/bumped", catalog: "effected", pkg: "@fix/bumped", from: "^0.2.0", source: "workspace" },
-			{ name: "silk.typescript", catalog: "silk", pkg: "typescript", from: "^5.9.0", source: "registry" },
+			{ name: "silk.typescript", catalog: "silk", pkg: "typescript", from: "^5.9.0", source: "npm" },
 		]);
 		expect(out.exitCode).toBe(1);
 		expect(plainText(out.doc)).toContain("  effected.@fix/bumped  (workspace)");
-		expect(plainText(out.doc)).toContain("  silk.typescript  (registry)");
+		expect(plainText(out.doc)).toContain("  silk.typescript  (npm)");
 	});
 
 	it("exits 0 when nothing drifted", () => {

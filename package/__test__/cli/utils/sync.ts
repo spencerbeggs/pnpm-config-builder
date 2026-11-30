@@ -46,13 +46,13 @@ export function configSource(opts: SyncConfigOptions = {}): string {
 	const b =
 		opts.withB === false
 			? ""
-			: `   "@x/b": { range: "${opts.bRange ?? "^1.0.0"}", peer: "${opts.bRange ?? "^1.0.0"}", strategy: "lock-minor"${opts.bFromRegistry ? "" : ', source: "workspace"'} },\n`;
+			: `   "@x/b": { dependency: "${opts.bRange ?? "^1.0.0"}", peer: { value: "${opts.bRange ?? "^1.0.0"}", strategy: "lock-minor" }${opts.bFromRegistry ? "" : ', source: "workspace"'} },\n`;
 	return `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@x/pnpm-plugin",
  ${sync} catalogs: {
   x: { packages: {
-   "@x/a": { range: "^0.23.1", source: "workspace" },
+   "@x/a": { dependency: "^0.23.1", source: "workspace" },
 ${b}  } },
  },
 });

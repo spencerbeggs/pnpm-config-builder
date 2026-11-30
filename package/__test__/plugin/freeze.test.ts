@@ -38,8 +38,11 @@ describe("freeze", () => {
 				catalogs: {
 					effect: {
 						packages: {
-							effect: { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
-							"@effect/platform-node": { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
+							effect: { dependency: "4.0.0-beta.99", peer: { value: "4.0.0-beta.99", strategy: "lock" } },
+							"@effect/platform-node": {
+								dependency: "4.0.0-beta.99",
+								peer: { value: "4.0.0-beta.99", strategy: "lock" },
+							},
 						},
 					},
 				},
@@ -92,8 +95,8 @@ describe("freeze", () => {
 				catalogs: {
 					effect: {
 						packages: {
-							effect: { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-							"@effect/platform-node": { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
+							effect: { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
+							"@effect/platform-node": { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
 							"@effect/tsgo": "0.51.1",
 						},
 					},
@@ -132,8 +135,8 @@ describe("freeze", () => {
 				catalogs: {
 					effected: {
 						packages: {
-							effect: { range: "~4.1.2", peer: "~4.1.0", strategy: "lock-minor" },
-							"@effect/vitest": { range: "~4.1.2", peer: "~4.1.0", strategy: "lock-minor" },
+							effect: { dependency: "~4.1.2", peer: { value: "~4.1.0", strategy: "lock-minor" } },
+							"@effect/vitest": { dependency: "~4.1.2", peer: { value: "~4.1.0", strategy: "lock-minor" } },
 							"@effected/semver": "^0.4.1",
 							"@effect/tsgo": "0.51.1-beta.2",
 						},
@@ -243,7 +246,7 @@ describe("freeze", () => {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
 				catalogs: {
-					effected: { exact: true, packages: { effect: { range: "~4.1.2", exact: false }, other: "^1.0.0" } },
+					effected: { exact: true, packages: { effect: { dependency: "~4.1.2", exact: false }, other: "^1.0.0" } },
 				},
 				overridesFromCatalogs: { catalog: "effected", include: ["effect"] },
 				overrides: { "effect@^4.0.0": "^4.1.5" },
@@ -365,7 +368,9 @@ describe("freeze", () => {
 		Effect.gen(function* () {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
-				catalogs: { silk: { packages: { vitest: { range: "^4.2.3", peer: "^4.2.0", strategy: "lock-minor" } } } },
+				catalogs: {
+					silk: { packages: { vitest: { dependency: "^4.2.3", peer: { value: "^4.2.0", strategy: "lock-minor" } } } },
+				},
 			});
 			expect(base.catalogs).toEqual({
 				silk: { vitest: "^4.2.3" },
@@ -583,6 +588,54 @@ describe("freeze on pnpm 12's second forms", () => {
 			const error = yield* Effect.flip(freeze(cfg({ catalog: { value: { a: "1" }, enforcement: "error" } })));
 			expect(error._tag).toBe("ConfigError");
 			expect(error.message).toMatch(/catalog does not take value, enforcement or excludeByRepo/);
+		}),
+	);
+});
+
+describe("freeze on the catalog entry shape", () => {
+	const withEntry = (entry: Record<string, unknown>) =>
+		({ name: "@test/cfg", catalogs: { c: { packages: { a: entry } } } }) as unknown as Parameters<typeof freeze>[0];
+
+	it.effect("refuses range", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ range: "^1.0.0" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/range.*dependency/);
+		}),
+	);
+
+	it.effect("refuses a top-level strategy", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(withEntry({ dependency: "^1.0.0", peer: "^1.0.0", strategy: "lock-minor" })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/strategy.*peer\.strategy/);
+		}),
+	);
+
+	it.effect("refuses source registry", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.0.0", source: "registry" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/registry.*npm/);
+		}),
+	);
+
+	it.effect("refuses range beside dependency", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.0.0", range: "^2.0.0" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/range/);
+		}),
+	);
+
+	it.effect("serves dependency and an object peer's value", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(
+				withEntry({ dependency: "^1.2.0", peer: { value: "^1.2.0", strategy: "lock-minor" }, source: "npm" }),
+			);
+			expect(base.catalogs).toEqual({ c: { a: "^1.2.0" }, "c:peers": { a: "^1.2.0" } });
 		}),
 	);
 });

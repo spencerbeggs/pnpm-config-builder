@@ -8,8 +8,8 @@ import { deriveOverrides, resolveOverrides } from "../../src/plugin/overrides-fr
 const catalogs: Record<string, CatalogDeclaration> = {
 	effect: {
 		packages: {
-			effect: { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-			"@effect/platform-node": { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
+			effect: { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
+			"@effect/platform-node": { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
 			"@effect/vitest": "4.0.3", // bare-string exact entry — also participates
 			"@effect/tsgo": "0.51.1", // a 0.x line: the caret line is ^0.51.0
 			"@scope/tiny": "^0.0.3", // a 0.0.x version has no caret line; the tilde line ~0.0.0 covers it
@@ -85,7 +85,7 @@ describe("deriveOverrides member filters", () => {
 				"@effect/platform-node": "~4.1.1",
 				"@effect/vitest": "~4.1.1",
 				"@effected/cli": "^0.25.0",
-				"@effected/npm": { range: "^0.29.0", source: "workspace" },
+				"@effected/npm": { dependency: "^0.29.0", source: "workspace" },
 			},
 		},
 	};

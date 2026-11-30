@@ -23,19 +23,21 @@ manage fails the build.
 ### `catalogs`
 
 Each catalog is `{ exact?, packages: { <pkg>: spec } }`. A `spec` is a bare
-range string, or an object:
+dependency string (sourced from npm, no peer), or an object:
 
 | Spec field | Meaning |
 | --- | --- |
-| `range` | The install range (required in the object form) |
-| `peer` | A materialized peer range. Emitted verbatim into the `<name>:peers` twin (colon-delimited), which exists only when at least one entry sets it |
-| `strategy` | `"lock"`, `"lock-minor"` or `"interop"`: how `upgrade` recomputes `peer` when `range` moves. CLI-only |
-| `source` | `"registry"` (default) or `"workspace"`: where `upgrade` and `sync` read the next version. `"workspace"` uses current manifest versions overlaid with pending changesets. CLI-only |
-| `exact` | The entry's value in `<name>:exact`, or `false` to leave it out. Valid only when the catalog sets `exact: true`; a plain version is rejected where one derives from `range` |
+| `dependency` | The value served under `catalog:<name>`: any specifier pnpm accepts (required in the object form) |
+| `peer` | The value served under the `<name>:peers` twin (colon-delimited), which exists only when at least one entry sets it. A string is hand-set; `{ value, strategy }` lets `upgrade` re-derive `value` from `dependency` by `strategy` (`"lock"`, `"lock-minor"` or `"interop"`). CLI-only strategy |
+| `source` | `"npm"` (default) or `"workspace"`: where `upgrade` and `sync` read the next version. `"workspace"` uses current manifest versions overlaid with pending changesets. CLI-only |
+| `exact` | The entry's value in `<name>:exact`, or `false` to leave it out. Valid only when the catalog sets `exact: true`; a plain version is rejected where one derives from `dependency` |
 
-Catalog field `exact: true` also emits `<name>:exact`: each range with its
+The keys `range`, an entry-level `strategy` and `source: "registry"` fail the
+build, naming `dependency`, `peer.strategy` and `"npm"` instead.
+
+Catalog field `exact: true` also emits `<name>:exact`: each dependency with its
 operator stripped (`^0.34.0` becomes `0.34.0`). Only one comparator (`^`, `~`,
-`>=`, `=` or none) on one version derives; any other range fails the build
+`>=`, `=` or none) on one version derives; any other dependency fails the build
 unless the entry sets `exact`. A consumer writes `catalog:<name>:exact`. The
 `:peers` and `:exact` twins are never declarations: neither directive nor
 `upgrade` accepts them as a catalog name.

@@ -5,7 +5,7 @@ import { applyEdits } from "../../../src/cli/rewrite.js";
 import { rippleEdits, rippleMismatches } from "../../../src/cli/sync/ripples.js";
 import type { CatalogEntry } from "../../../src/cli/types.js";
 
-const SOURCE = `export const c = { packages: { "@x/a": { range: "^0.4.5", peer: "^0.4.0", source: "workspace" }, "@x/b": { range: "^1.0.0" } } };\n`;
+const SOURCE = `export const c = { packages: { "@x/a": { dependency: "^0.4.5", peer: "^0.4.0", source: "workspace" }, "@x/b": { dependency: "^1.0.0" } } };\n`;
 
 /** A catalog entry for `@x/a` whose spans point into SOURCE. */
 function entryA(over: Partial<CatalogEntry> = {}): CatalogEntry {
@@ -97,7 +97,7 @@ describe("rippleEdits", () => {
 			const out = applyEdits(SOURCE, rippleEdits(entries, ripples));
 			expect(out).toBe(SOURCE.replace('"^0.4.5"', '"^0.5.0"').replace('"^0.4.0"', '"^0.5.0"'));
 			expect(out).toContain('"@x/a": {');
-			expect(out).toContain('"@x/b": { range: "^1.0.0" }');
+			expect(out).toContain('"@x/b": { dependency: "^1.0.0" }');
 		}),
 	);
 

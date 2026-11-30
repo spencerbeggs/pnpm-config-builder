@@ -26,22 +26,22 @@ apply to it. The `:exact` and `:peers` variants need `catalogs.default`: the
 
 | Field | Write | Why |
 | --- | --- | --- |
-| `dependencies`, `devDependencies` | `catalog:<name>` | The catalog's `range` |
+| `dependencies`, `devDependencies` | `catalog:<name>` | The entry's `dependency` |
 | `peerDependencies` | `catalog:<name>:peers` | The entry's `peer` floor |
 | An exact pin | `catalog:<name>:exact` | Only when the declaration sets `exact: true` |
 
 `pnpm pack` writes a `catalog:` specifier as the catalog's value, so a peer
 spelled `catalog:<name>` publishes the dependency range instead of the peer
-floor. The `:peers` twin holds only entries that declare a `peer`. Give such
-an entry a `strategy` (`"lock"`, `"lock-minor"` or `"interop"`) so `upgrade`
-and `sync` re-derive `peer` whenever they move `range`.
+floor. The `:peers` twin holds only entries that declare a `peer`. Write such
+a peer as `{ value, strategy }` (`"lock"`, `"lock-minor"` or `"interop"`) so
+`upgrade` and `sync` re-derive it whenever they move `dependency`.
 
 ## Entries
 
 - An entry for a workspace package sets `source: "workspace"`, so `upgrade`
   and `sync` read the next release version from the workspace (manifests plus
   pending changesets) instead of the registry.
-- Never edit the `range` of a `sync.catalog` entry by hand. `sync` owns it.
+- Never edit the `dependency` of a `sync.catalog` entry by hand. `sync` owns it.
 - Add every publishable workspace member in `sync.members.scope` to the sync
   catalog, or leave it out explicitly with `sync.members.exclude`. The
   membership gate fails otherwise.

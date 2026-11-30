@@ -1,6 +1,7 @@
 import type { SemVer } from "@effected/semver";
 import { Effect } from "effect";
 import { bareVersion, parseRange, parseVersion } from "../semver-util.js";
+import { peerInsertText } from "./edits.js";
 import type { CatalogEntry, Edit } from "./types.js";
 
 /** Maximum number of concurrent peerDependencies fetches inside runInterop. @internal */
@@ -280,7 +281,8 @@ export function interopEntryChanged(e: CatalogEntry, result: InteropResult): boo
 /**
  * Build the span edits for one interop catalog group from its resolution: a
  * range edit when the resolved version differs, and a peer edit that rewrites an
- * existing `peer` literal or inserts `, peer: "^..."` at the range-span end.
+ * existing peer literal or inserts a `{ value, strategy }` peer at the
+ * range-span end.
  *
  * @internal
  */
@@ -295,7 +297,7 @@ export function buildInteropEdits(entries: readonly CatalogEntry[], result: Inte
 		const at = e.rangeSpan[1];
 		if (peer !== undefined) {
 			if (e.peer && peer !== e.peer.value) edits.push({ span: e.peer.span, text: JSON.stringify(peer) });
-			else if (!e.peer) edits.push({ span: [at, at], text: `, peer: ${JSON.stringify(peer)}` });
+			else if (!e.peer) edits.push({ span: [at, at], text: peerInsertText(e, peer) });
 		}
 	}
 	return edits;

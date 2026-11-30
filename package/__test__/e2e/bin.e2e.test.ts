@@ -72,8 +72,8 @@ export const plugin = PnpmConfigPlugin({
 	catalogs: {
 		effect: {
 			packages: {
-				effect: { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-				"@effect/vitest": { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
+				effect: { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
+				"@effect/vitest": { dependency: "^4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
 				"@effect/tsgo": "0.51.1",
 			},
 		},
@@ -98,7 +98,7 @@ export const plugin = PnpmConfigPlugin({
 		expect(yaml).toContain("effect: 4.0.2");
 		expect(yaml).not.toContain("^4.0.3");
 		expect(yaml).toContain("effect: ^4.0.0");
-		expect(readFileSync(join(cwd, "pnpm.config.ts"), "utf8")).toContain('range: "^4.0.3"');
+		expect(readFileSync(join(cwd, "pnpm.config.ts"), "utf8")).toContain('dependency: "^4.0.3"');
 	});
 
 	it("keeps --check --format json's one-document contract even when no config is found", async () => {

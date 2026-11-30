@@ -1,6 +1,7 @@
 import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
 import { Data, Effect, Schema } from "effect";
+import type { CatalogDeclaration } from "../catalogs.js";
 import { normalizeCatalogs } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
@@ -84,6 +85,38 @@ const SUCCESSOR_HINTS: Readonly<Record<string, string>> = {
 /** Config keys that are not pnpm settings: the plugin's own metadata and directives. */
 const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs", "sync"]);
 
+/**
+ * The first entry key an earlier release read that this one does not, as a
+ * message naming what to write instead, or `undefined` when every entry is in
+ * the current shape. An entry carrying `range` beside `dependency` is refused
+ * too: reading `dependency` alone would ship the half-migrated entry silently.
+ */
+function removedEntryKey(catalogs: Record<string, CatalogDeclaration>): string | undefined {
+	// A malformed `catalogs` fails later, as `Invalid catalogs`.
+	if (typeof catalogs !== "object" || catalogs === null) return undefined;
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (typeof decl !== "object" || decl === null || typeof decl.packages !== "object" || decl.packages === null) {
+			continue;
+		}
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (typeof spec !== "object" || spec === null) continue;
+			const entry = spec as unknown as Record<string, unknown>;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}"`;
+			if (Object.hasOwn(entry, "range")) {
+				return `${at} sets range, which is now dependency; rename range to dependency`;
+			}
+			if (Object.hasOwn(entry, "strategy")) {
+				return `${at} sets strategy on the entry, which is now peer.strategy; write peer: { value, strategy }`;
+			}
+			if (entry.source === "registry") {
+				return `${at} sets source: "registry", which is now "npm"; write source: "npm", or omit it`;
+			}
+		}
+	}
+	return undefined;
+}
+
 function normalizeField(input: unknown): FieldDecl {
 	if (isWrappedField(input)) {
 		const o = input as { value: unknown; enforcement?: Enforcement; excludeByRepo?: unknown };
@@ -113,6 +146,8 @@ export function freeze(
 				desugarSecondForms(authored as unknown as Record<string, unknown>, "config") as unknown as PluginConfig,
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
+		const removed = removedEntryKey(config.catalogs);
+		if (removed !== undefined) return yield* Effect.fail(new ConfigError({ message: removed }));
 		const base: Base = {};
 		const manifest: Manifest = {};
 		// catalogs is always present and special: normalize the inline declarations into

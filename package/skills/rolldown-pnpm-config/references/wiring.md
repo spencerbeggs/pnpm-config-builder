@@ -45,7 +45,7 @@ const plugin: ReturnType<typeof PnpmConfigPlugin> = PnpmConfigPlugin({
   catalogs: {
     acme: {
       packages: {
-        "@acme/core": { range: "^1.2.0", peer: "^1.2.0", strategy: "lock-minor", source: "workspace" },
+        "@acme/core": { dependency: "^1.2.0", peer: { value: "^1.2.0", strategy: "lock-minor" }, source: "workspace" },
       },
     },
   },

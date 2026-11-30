@@ -1,5 +1,6 @@
 import { Data } from "effect";
 import { parseSync } from "oxc-parser";
+import type { PeerStrategy, VersionSource } from "../catalogs.js";
 import { REWRITABLE_RANGE_RE } from "../catalogs.js";
 import type { Node } from "./ast.js";
 import { findPluginArg, keyName, prop } from "./ast.js";
@@ -22,9 +23,12 @@ function operatorOf(range: string): "^" | "~" | "" {
  * Statically discover the catalog version literals in a config source. Locates
  * the single `PnpmConfigPlugin(...)` call and walks `.catalogs.<name>.packages`
  * plus the `catalog` property (flat, or under `entries`), reported as `default`.
- * Each package whose range is a simple-operator string literal yields a
- * CatalogEntry with byte-offset spans; anything else (computed value, complex
- * range) is reported in `skipped` as `<catalog>.<pkg>` and never throws.
+ * Each package whose `dependency` (or bare string) is a simple-operator string
+ * literal yields a CatalogEntry with byte-offset spans, reading `peer` as a
+ * hand-set string or as `{ value, strategy }` (the span then covers `value`
+ * alone) and the entry's `source`; anything else (computed value, complex
+ * range, an entry still written with `range`) is reported in `skipped` as
+ * `<catalog>.<pkg>` and never throws.
  * `catalogs` names every declared catalog in source order, including one
  * that yields no entries, so `--catalog` can tell an empty catalog from a
  * typo. `skippedRefs` carries the same skips as `{ catalog, pkg }` pairs, so
@@ -59,26 +63,34 @@ export function discoverCatalogEntries(
 			if (pkg === undefined) continue;
 			const value = pkgProp.value as Node;
 
-			// Resolve the range literal node and any peer/strategy/source.
+			// Resolve the dependency literal node and any peer, peer strategy and source.
 			let rangeNode: Node | undefined;
 			let peerNode: Node | undefined;
-			let strategy: "lock" | "lock-minor" | "interop" | undefined;
-			let source: "registry" | "workspace" | undefined;
+			let strategy: PeerStrategy | undefined;
+			let source: VersionSource | undefined;
 
 			if (value.type === "Literal" && typeof value.value === "string") {
 				rangeNode = value;
 			} else if (value.type === "ObjectExpression") {
-				const r = prop(value, "range");
+				// An entry still carrying `range` is the old shape, which freeze refuses;
+				// with no `dependency` read from it, it is skipped like any other.
+				const r = prop(value, "dependency");
 				if (r?.type === "Literal" && typeof r.value === "string") rangeNode = r;
+				// A string peer is hand-set; an object peer's span is its `value`
+				// literal alone, so a rewrite of the peer touches nothing else.
 				const p = prop(value, "peer");
 				if (p?.type === "Literal" && typeof p.value === "string") peerNode = p;
-				const s = prop(value, "strategy");
-				if (s?.type === "Literal" && (s.value === "lock" || s.value === "lock-minor" || s.value === "interop")) {
-					strategy = s.value as "lock" | "lock-minor" | "interop";
+				else if (p?.type === "ObjectExpression") {
+					const v = prop(p, "value");
+					if (v?.type === "Literal" && typeof v.value === "string") peerNode = v;
+					const s = prop(p, "strategy");
+					if (s?.type === "Literal" && (s.value === "lock" || s.value === "lock-minor" || s.value === "interop")) {
+						strategy = s.value as PeerStrategy;
+					}
 				}
 				const src = prop(value, "source");
-				if (src?.type === "Literal" && (src.value === "registry" || src.value === "workspace")) {
-					source = src.value as "registry" | "workspace";
+				if (src?.type === "Literal" && (src.value === "npm" || src.value === "workspace")) {
+					source = src.value as VersionSource;
 				}
 			}
 

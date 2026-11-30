@@ -128,7 +128,7 @@ describe("checkMembership", () => {
 		run(
 			Effect.gen(function* () {
 				const result = yield* checkMembership(
-					configWith('"@x/a": "^1.0.0", "@x/b": { range: "^1.0.0", source: "workspace" }'),
+					configWith('"@x/a": "^1.0.0", "@x/b": { dependency: "^1.0.0", source: "workspace" }'),
 					ROOT,
 					sync(),
 				);

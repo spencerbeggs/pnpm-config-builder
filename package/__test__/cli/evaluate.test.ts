@@ -5,7 +5,7 @@ const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  local: { publicHoistPattern: ["@override/*"] },
- catalogs: { silk: { packages: { typescript: { range: "^5.9.0", peer: "^5.9.0", strategy: "lock-minor" } } } },
+ catalogs: { silk: { packages: { typescript: { dependency: "^5.9.0", peer: { value: "^5.9.0", strategy: "lock-minor" } } } } },
  overrides: { "tar@<6.2.1": ">=6.2.1" },
  publicHoistPattern: ["@types/*"],
  strictDepBuilds: true,
@@ -21,7 +21,9 @@ describe("evaluatePluginConfig", () => {
 		expect(config).toEqual({
 			name: "@test/cfg",
 			local: { publicHoistPattern: ["@override/*"] },
-			catalogs: { silk: { packages: { typescript: { range: "^5.9.0", peer: "^5.9.0", strategy: "lock-minor" } } } },
+			catalogs: {
+				silk: { packages: { typescript: { dependency: "^5.9.0", peer: { value: "^5.9.0", strategy: "lock-minor" } } } },
+			},
 			overrides: { "tar@<6.2.1": ">=6.2.1" },
 			publicHoistPattern: ["@types/*"],
 			strictDepBuilds: true,
