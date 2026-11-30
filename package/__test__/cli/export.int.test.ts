@@ -399,6 +399,32 @@ export const plugin = PnpmConfigPlugin({
 		}).pipe(provideNodeFs),
 	);
 
+	for (const [form, workspace, read] of [
+		[
+			"flat catalog",
+			'packages:\n  - pkg/*\ncatalog:\n  typescript: "^5.0.0"\n  lodash: "^4"\n',
+			(out: Record<string, unknown>) => out.catalog,
+		],
+		[
+			"nested catalog",
+			'packages:\n  - pkg/*\ncatalog:\n  entries:\n    typescript: "^5.0.0"\n    lodash: "^4"\n',
+			(out: Record<string, unknown>) => (out.catalog as Record<string, unknown>).entries,
+		],
+		[
+			"catalogs.default",
+			'packages:\n  - pkg/*\ncatalogs:\n  default:\n    typescript: "^5.0.0"\n    lodash: "^4"\n',
+			(out: Record<string, unknown>) => defaultOf(out),
+		],
+	] as const) {
+		it.effect(`keeps a hand-added default-catalog entry (${form})`, () =>
+			Effect.gen(function* () {
+				const out = yield* exportOver(workspace);
+				expect(read(out)).toEqual({ typescript: "^5.9.0", lodash: "^4" });
+				expect(["catalog" in out, defaultOf(out) !== undefined].filter(Boolean)).toHaveLength(1);
+			}).pipe(provideNodeFs),
+		);
+	}
+
 	it.effect("writes nested overrides back nested, keeping file: rules", () =>
 		Effect.gen(function* () {
 			const out = yield* exportOver(

@@ -118,10 +118,11 @@ describe("effectiveManaged second forms", () => {
 	});
 
 	it("local.catalog overrides one package and is written once", () => {
-		const managed = { catalogs: { default: { a: "^1" }, silk: { b: "^2" } } };
+		const managed = { catalogs: { default: { a: "^1", z: "^1" }, silk: { b: "^2" } } };
 		const out = effectiveManaged(managed, { catalog: { a: "^9" } }, {}, {}, undefined);
 		const catalogs = out.catalogs as Record<string, Record<string, string>>;
-		expect(catalogs.default?.a).toBe("^9");
+		// local.catalog replaces the managed default by name: managed-only z is gone
+		expect(catalogs.default).toEqual({ a: "^9" });
 		expect(catalogs.silk).toEqual({ b: "^2" }); // only the default catalog is touched
 		expect("catalog" in out).toBe(false);
 	});
