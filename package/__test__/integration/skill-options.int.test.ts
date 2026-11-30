@@ -23,6 +23,7 @@ const PLUGIN_KEYS = {
 
 /** Every `SyncConfig` key, top level then nested. A new key breaks typecheck here. */
 const SYNC_TOP = {
+	catalogs: true,
 	catalog: true,
 	members: true,
 	changeset: true,

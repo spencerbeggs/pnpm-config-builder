@@ -15,10 +15,10 @@ import type { ResolvedSync } from "../sync/config.js";
 import { SyncConfigError, resolveEvaluatedSync } from "../sync/config.js";
 import { applyFloorEdits, describeFloorEdits, planFloorEdits } from "../sync/floors.js";
 import { LocalGateError, exportDrift, exportedCatalogNames, readServedCatalogs } from "../sync/local-gate.js";
-import type { MembershipResult, SyncWorkspaceError } from "../sync/membership.js";
+import type { MembershipResult, PairMembership, SyncWorkspaceError } from "../sync/membership.js";
 import {
 	MEMBERSHIP_REMEDY,
-	checkMembership,
+	checkSyncMembership,
 	membershipMessage,
 	pluginManifest,
 	pluginPackageName,
@@ -98,6 +98,23 @@ export interface SyncWriteResult {
 	readonly listWritten: boolean;
 }
 
+/** The catalog the upgrade, ripple and running-list steps act on. */
+function firstCatalog(sync: ResolvedSync): string {
+	// Task 6: multi-pair sync. Until then those steps cover the first pair only;
+	// membership and the `--local` exclusion already cover every pair.
+	return sync.pairs[0]?.catalog ?? "";
+}
+
+/** Every pair's membership as one comparison, in pair order. */
+function mergeMembership(pairs: readonly PairMembership[]): MembershipResult {
+	// Task 6: per-catalog membership rows; this flattens the pairs into one list.
+	return {
+		missing: pairs.flatMap((p) => p.result.missing),
+		publishable: pairs.flatMap((p) => p.result.publishable),
+		catalogued: pairs.flatMap((p) => p.result.catalogued),
+	};
+}
+
 /** Read and decode the `sync` block of the config at `configFile`. */
 function readSyncConfig(configFile: string) {
 	return Effect.gen(function* () {
@@ -139,7 +156,8 @@ function writeListAndMessage(rootDir: string, sync: ResolvedSync, pluginName: st
 	return Effect.gen(function* () {
 		const path = yield* Path.Path;
 		const file = path.join(rootDir, sync.changesetPath);
-		const content = yield* Effect.fromResult(renderChangeset(pluginName, sync.bump, moves, sync.catalog)).pipe(
+		// Task 6: one changeset with a heading per catalog.
+		const content = yield* Effect.fromResult(renderChangeset(pluginName, sync.bump, moves, firstCatalog(sync))).pipe(
 			Effect.mapError((error) => new UpgradeError({ message: `Cannot render ${file}: ${error.message}` })),
 		);
 		yield* writeFile(file, content);
@@ -185,7 +203,7 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 	const rootDir = findWorkspaceRoot(dirname(path.resolve(file)));
 
 	// 1. Membership.
-	const membership = yield* checkMembership(file, rootDir, sync);
+	const membership = mergeMembership(yield* checkSyncMembership(file, rootDir, sync));
 	if (membership.missing.length > 0) {
 		return yield* new MembershipError({
 			message: membershipMessage(membership.missing, file),
@@ -213,13 +231,14 @@ export const runSyncWrite = Effect.fn("Sync.runSyncWrite")(function* (opts: {
 		file,
 		resolver: opts.resolver,
 		workspaceResolver: opts.workspaceResolver,
-		catalog: sync.catalog,
+		// Task 6: one upgrade over every pair's catalog.
+		catalog: firstCatalog(sync),
 		// sync moves workspace entries only; npm entries are upgrade's.
 		owns: "workspace",
 	});
 
 	// 6. Ripples, from the config as the upgrade left it.
-	const { source: afterUpgrade, entries } = yield* readCatalogSource(file, sync.catalog);
+	const { source: afterUpgrade, entries } = yield* readCatalogSource(file, firstCatalog(sync));
 	const ripples = yield* rippleMismatches(entries, plan);
 	if (ripples.length > 0) {
 		yield* writeFile(file, applyEdits(afterUpgrade, rippleEdits(entries, ripples)));
@@ -351,7 +370,8 @@ function versionsSection(
 		file: opts.configFile,
 		resolver: opts.resolver,
 		workspaceResolver: opts.workspaceResolver,
-		catalog: sync.catalog,
+		// Task 6: a versions section per catalog.
+		catalog: firstCatalog(sync),
 		owns: "workspace",
 		dryRun: true,
 	}).pipe(
@@ -374,7 +394,8 @@ function versionsSection(
 function membershipSection(configFile: string, rootDir: string, sync: ResolvedSync) {
 	return evaluate(
 		"membership",
-		checkMembership(configFile, rootDir, sync).pipe(
+		checkSyncMembership(configFile, rootDir, sync).pipe(
+			Effect.map(mergeMembership),
 			Effect.map((m) =>
 				findings(
 					"membership",
@@ -442,7 +463,8 @@ function ripplesSection(
 		"ripples",
 		Effect.gen(function* () {
 			const plan = yield* readReleasePlan(rootDir);
-			const { entries } = yield* readCatalogSource(configFile, sync.catalog);
+			// Task 6: ripples per catalog.
+			const { entries } = yield* readCatalogSource(configFile, firstCatalog(sync));
 			const moved = new Map(upgraded.map((row) => [`${row.catalog}\0${row.pkg}`, row.to]));
 			const afterUpgrade = entries.map((entry) => {
 				const to = moved.get(`${entry.catalog}\0${entry.pkg}`);

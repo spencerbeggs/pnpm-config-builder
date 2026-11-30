@@ -28,37 +28,53 @@ export interface LocalDirective<T> {
 }
 
 /**
- * The `sync` block: how `rolldown-pnpm-config sync` keeps one of the plugin's
- * own catalogs in step with the workspace packages it ships beside (the
- * members), moving each member's catalog entry to the version that member's
- * next release will publish. Read statically by the CLI; the build and the
- * shipped pnpmfile ignore it.
+ * Which workspace packages one sync pair owns.
  *
  * @public
  */
-export interface SyncConfig {
-	/** The catalog that names the members; sync moves its entries to the members' next release versions. */
+export interface SyncMembers {
+	/**
+	 * Glob over package names selecting the members, e.g. `"@effected/*"`.
+	 * Must be non-empty and match at least one workspace package, or the
+	 * membership check fails rather than passing on an empty set.
+	 */
+	readonly scope: string;
+	/**
+	 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
+	 * package names, narrowing which workspace packages are discovered. Omitted,
+	 * every workspace package in the scope is considered.
+	 */
+	readonly packages?: readonly string[];
+	/** Package names or globs over package names left out of the scope. */
+	readonly exclude?: readonly string[];
+}
+
+/**
+ * One sync pair: a catalog and the workspace packages whose entries in it
+ * `sync` moves to their next release versions.
+ *
+ * @public
+ */
+export interface SyncPairConfig {
+	/** The catalog that names the members; `"default"` names the default catalog. */
 	readonly catalog: string;
-	/** Which workspace packages are synced. */
-	readonly members: {
-		/**
-		 * Glob over package names selecting the members, e.g. `"@effected/*"`.
-		 * Must be non-empty and match at least one workspace package, or the
-		 * membership check fails rather than passing on an empty set.
-		 */
-		readonly scope: string;
-		/**
-		 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
-		 * package names, narrowing which workspace packages are discovered. Omitted,
-		 * every workspace package in the scope is considered.
-		 */
-		readonly packages?: readonly string[];
-		/** Package names or globs over package names left out of the scope. */
-		readonly exclude?: readonly string[];
-	};
+	/** Which workspace packages are synced into `catalog`. */
+	readonly members: SyncMembers;
+}
+
+/**
+ * The settings every sync pair shares: one running list, one commit message,
+ * one floors switch and one `--local` check.
+ *
+ * @public
+ */
+export interface SyncShared {
 	/** The running-list changeset (default `.changeset/catalog-sync.md`, bump `patch`). */
 	readonly changeset?: { readonly path?: string; readonly bump?: "patch" | "minor" };
-	/** The commit message (scope defaults to the catalog name; file `.changeset/catalog-sync.commit.txt`). */
+	/**
+	 * The commit message (file `.changeset/catalog-sync.commit.txt`). The scope
+	 * defaults to the catalog name with one pair, and is required with more.
+	 */
 	readonly commit?: { readonly scope?: string; readonly messagePath?: string };
 	/**
 	 * Manage the breaking-floor changesets (`.changeset/breaking-floor-*.md`)
@@ -70,10 +86,42 @@ export interface SyncConfig {
 	/**
 	 * The `--local` check: the built pnpmfile (default `dist/prod/npm/pkg/pnpmfile.mjs`)
 	 * and the catalogs to compare with `pnpm-workspace.yaml` (default: every
-	 * served catalog except the sync catalog and its `:peers` twin).
+	 * served catalog except each synced catalog and its `:peers` and `:exact`
+	 * twins).
 	 */
 	readonly local?: { readonly pnpmfile?: string; readonly catalogs?: readonly string[] };
 }
+
+/**
+ * The `sync` block: how `rolldown-pnpm-config sync` keeps the plugin's own
+ * catalogs in step with the workspace packages it ships beside (the members),
+ * moving each member's `source: "workspace"` entry to the version that
+ * member's next release will publish. Read statically by the CLI, and by the
+ * build only to refuse a workspace entry no pair owns; never shipped.
+ *
+ * @remarks
+ * `catalogs` lists the pairs. `catalog` with `members` is shorthand for a
+ * one-pair list, and setting both forms fails. A package matching two pairs'
+ * scopes fails the membership check.
+ *
+ * @public
+ */
+export type SyncConfig = SyncShared &
+	(
+		| {
+				/** The sync pairs, one per catalog. */
+				readonly catalogs: readonly [SyncPairConfig, ...SyncPairConfig[]];
+				readonly catalog?: never;
+				readonly members?: never;
+		  }
+		| {
+				/** Shorthand for a one-pair `catalogs`: the catalog that names the members. */
+				readonly catalog: string;
+				/** Shorthand for a one-pair `catalogs`: which workspace packages are synced. */
+				readonly members: SyncMembers;
+				readonly catalogs?: never;
+		  }
+	);
 
 /**
  * The declarative plugin configuration.

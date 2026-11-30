@@ -6,9 +6,10 @@ import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import type { FileSystem, Path } from "effect";
 import { Effect, Layer } from "effect";
-import type { ResolvedSync } from "../../../src/cli/sync/config.js";
+import type { ResolvedSync, SyncPair } from "../../../src/cli/sync/config.js";
 import {
 	checkMembership,
+	checkSyncMembership,
 	membershipMessage,
 	pluginPackageName,
 	publishableMembers,
@@ -17,11 +18,16 @@ import {
 const ROOT = fileURLToPath(new URL("../fixtures/sync/membership/", import.meta.url));
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodePath.layer);
 
-const sync = (over: Partial<ResolvedSync> = {}): ResolvedSync => ({
+const sync = (over: Partial<SyncPair> = {}): SyncPair => ({
 	catalog: "x-y",
 	scope: "@x/*",
 	packages: undefined,
 	exclude: ["@x/sidecar-*"],
+	...over,
+});
+
+const resolved = (pairs: readonly SyncPair[]): ResolvedSync => ({
+	pairs,
 	changesetPath: ".changeset/catalog-sync.md",
 	bump: "patch",
 	commitScope: "x-y",
@@ -29,18 +35,20 @@ const sync = (over: Partial<ResolvedSync> = {}): ResolvedSync => ({
 	floors: false,
 	pnpmfile: "dist/prod/npm/pkg/pnpmfile.mjs",
 	localCatalogs: undefined,
-	...over,
 });
 
-/** A plugin package dir (package.json named `@x/plugin`) holding a config whose `x-y` catalog has `catalogBody`. */
-function configWith(catalogBody: string): string {
+/**
+ * A plugin package dir (package.json named `@x/plugin`) holding a config whose
+ * `x-y` catalog has `catalogBody`, and an `x-z` catalog with `otherBody`.
+ */
+function configWith(catalogBody: string, otherBody = ""): string {
 	const dir = mkdtempSync(join(tmpdir(), "membership-"));
 	mkdirSync(join(dir, "src"));
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "@x/plugin" }));
 	const file = join(dir, "src", "config.ts");
 	writeFileSync(
 		file,
-		`import { PnpmConfigPlugin } from "rolldown-pnpm-config";\nexport const plugin = PnpmConfigPlugin({ name: "@x/plugin", catalogs: { "x-y": { packages: { ${catalogBody} } } } });\n`,
+		`import { PnpmConfigPlugin } from "rolldown-pnpm-config";\nexport const plugin = PnpmConfigPlugin({ name: "@x/plugin", catalogs: { "x-y": { packages: { ${catalogBody} } }, "x-z": { packages: { ${otherBody} } } } });\n`,
 	);
 	return file;
 }
@@ -169,6 +177,42 @@ describe("checkMembership", () => {
 				expect(result.missing).toEqual([]);
 				expect(result.publishable).toEqual([]);
 				expect(result.catalogued).toEqual(["left-pad"]);
+			}),
+		),
+	);
+});
+
+describe("checkSyncMembership", () => {
+	it.effect("a package matching two pairs' scopes fails, naming both catalogs", () =>
+		run(
+			Effect.gen(function* () {
+				const error = yield* Effect.flip(
+					checkSyncMembership(
+						configWith('"@x/a": "^1.0.0", "@x/b": "^1.0.0"'),
+						ROOT,
+						resolved([sync(), sync({ catalog: "x-z", scope: "@x/a", exclude: [] })]),
+					),
+				);
+				expect(error._tag).toBe("SyncWorkspaceError");
+				expect(error.message).toContain("@x/a");
+				expect(error.message).toContain('"x-y"');
+				expect(error.message).toContain('"x-z"');
+			}),
+		),
+	);
+
+	it.effect("checks each pair against its own catalog", () =>
+		run(
+			Effect.gen(function* () {
+				const results = yield* checkSyncMembership(
+					configWith('"@x/a": "^1.0.0"'),
+					ROOT,
+					resolved([sync({ scope: "@x/a" }), sync({ catalog: "x-z", scope: "@x/b", exclude: [] })]),
+				);
+				expect(results.map((r) => [r.catalog, r.result.missing])).toEqual([
+					["x-y", []],
+					["x-z", ["@x/b"]],
+				]);
 			}),
 		),
 	);

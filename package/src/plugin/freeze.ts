@@ -2,13 +2,14 @@ import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
 import { Data, Effect, Predicate, Schema } from "effect";
 import type { CatalogDeclaration } from "../catalogs.js";
-import { normalizeCatalogs } from "../catalogs.js";
+import { normalizeCatalogs, sourceOf } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
 import { mergeOverrides, resolveFamilies } from "./families.js";
 import { desugarSecondForms, isWrappedField } from "./second-forms.js";
+import { syncedCatalogNames } from "./synced-catalogs.js";
 
 export { isWrappedField };
 
@@ -117,6 +118,29 @@ function removedEntryKey(catalogs: Record<string, CatalogDeclaration>): string |
 	return undefined;
 }
 
+/**
+ * The first `source: "workspace"` entry in a catalog no sync pair owns, as a
+ * message naming the entry, its catalog and the pair to add, or `undefined`
+ * when every workspace entry is owned. Only `sync` moves a workspace entry, so
+ * an orphan would never move at all.
+ */
+function orphanedWorkspaceEntry(catalogs: Record<string, CatalogDeclaration>, sync: unknown): string | undefined {
+	const owned = syncedCatalogNames(sync);
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (owned?.includes(catalog) || !Predicate.isObject(decl) || !Predicate.isObject(decl.packages)) continue;
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (sourceOf(spec) !== "workspace") continue;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}" sets source: "workspace"`;
+			const pair = `{ catalog: "${catalog}", members: { scope } }`;
+			return owned === undefined
+				? `${at}, but the config has no \`sync\` block, and only sync moves a workspace entry: add sync: { catalogs: [${pair}] }, or set source: "npm"`
+				: `${at}, but no sync pair owns that catalog (sync owns ${owned.length > 0 ? owned.map((name) => `"${name}"`).join(", ") : "none"}): add ${pair} to sync.catalogs, or set source: "npm"`;
+		}
+	}
+	return undefined;
+}
+
 function normalizeField(input: unknown): FieldDecl {
 	if (isWrappedField(input)) {
 		const o = input as { value: unknown; enforcement?: Enforcement; excludeByRepo?: unknown };
@@ -174,6 +198,8 @@ export function freeze(
 			try: () => resolveFamilies(config.catalogs),
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
+		const orphan = orphanedWorkspaceEntry(config.catalogs, config.sync);
+		if (orphan !== undefined) return yield* Effect.fail(new ConfigError({ message: orphan }));
 		const hasGenerated = Object.keys(generated).length > 0;
 		// The runtime cannot tell a derived `<name>:exact` from an authored catalog,
 		// so the names that carry one travel in the manifest options. Read them from

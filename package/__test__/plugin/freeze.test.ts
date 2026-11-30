@@ -585,3 +585,104 @@ describe("freeze on the catalog entry shape", () => {
 		}),
 	);
 });
+
+describe("freeze and the orphan rule", () => {
+	const workspaceEntry = { dependency: "^1.0.0", source: "workspace" } as const;
+
+	it.effect("a workspace entry outside every sync pair fails, naming the entry and its catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: {
+						rspress: { packages: { "rspress-plugin-x": workspaceEntry } },
+						vitepress: { packages: { "vitepress-plugin-x": workspaceEntry } },
+					},
+					sync: { catalog: "rspress", members: { scope: "rspress-plugin-*" } },
+				}),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"vitepress-plugin-x"');
+			expect(error.message).toContain('catalog "vitepress"');
+			expect(error.message).toContain("sync");
+		}),
+	);
+
+	it.effect("a workspace entry in any pair of sync.catalogs passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {
+					rspress: { packages: { "rspress-plugin-x": workspaceEntry } },
+					vitepress: { packages: { "vitepress-plugin-x": workspaceEntry, vitepress: "^2.0.0" } },
+				},
+				sync: {
+					catalogs: [
+						{ catalog: "rspress", members: { scope: "rspress-plugin-*" } },
+						{ catalog: "vitepress", members: { scope: "vitepress-plugin-*" } },
+					],
+					commit: { scope: "tsdoctor" },
+				},
+			});
+			expect(catalogsOf(base).vitepress).toEqual({ "vitepress-plugin-x": "^1.0.0", vitepress: "^2.0.0" });
+		}),
+	);
+
+	it.effect("a workspace entry with no sync block fails", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({ name: "@test/cfg", catalogs: { rspress: { packages: { "rspress-plugin-x": workspaceEntry } } } }),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"rspress-plugin-x"');
+			expect(error.message).toContain('catalog "rspress"');
+			expect(error.message).toContain("no `sync` block");
+		}),
+	);
+
+	it.effect("npm entries need no sync block", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze({
+				name: "@test/cfg",
+				catalogs: { silk: { packages: { a: "^1.0.0", b: { dependency: "^2.0.0", source: "npm" } } } },
+			});
+			expect(catalogsOf(base).silk).toEqual({ a: "^1.0.0", b: "^2.0.0" });
+		}),
+	);
+
+	it.effect("catalogs.default works as a sync pair and a family host", () =>
+		Effect.gen(function* () {
+			// Written through pnpm's `catalog` setting, which folds into catalogs.default.
+			const folded = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {},
+				catalog: { "@x/a": workspaceEntry, effect: "4.1.7" },
+				sync: { catalog: "default", members: { scope: "@x/*" } },
+			} as never);
+			expect(catalogsOf(folded.base).default).toEqual({ "@x/a": "^1.0.0", effect: "4.1.7" });
+			// The same folded entry with no pair naming `default` is an orphan.
+			const orphan = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: { other: { packages: {} } },
+					catalog: { "@x/a": workspaceEntry },
+					sync: { catalog: "other", members: { scope: "@x/*" } },
+				} as never),
+			);
+			expect(orphan.message).toContain('catalog "default"');
+			// Families reach the default catalog only through catalogs.default.
+			const hosted = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {
+					default: {
+						packages: { "@x/a": workspaceEntry, effect: "4.1.7" },
+						families: [{ name: "effect", members: ["effect"], owners: ["@x/*"] }],
+					},
+				},
+				sync: { catalogs: [{ catalog: "default", members: { scope: "@x/*" } }] },
+			});
+			expect(hosted.base.overrides).toEqual({ "@x/*>effect": "4.1.7" });
+			expect(catalogsOf(hosted.base).default).toEqual({ "@x/a": "^1.0.0", effect: "4.1.7" });
+		}),
+	);
+});

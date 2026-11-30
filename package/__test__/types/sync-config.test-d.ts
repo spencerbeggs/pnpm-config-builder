@@ -18,6 +18,22 @@ expectTypeOf<{
 	local: { pnpmfile: string; catalogs: string[] };
 }>().toMatchTypeOf<SyncConfig>();
 
+// sync.catalogs lists the pairs, with the shared settings beside it.
+expectTypeOf<{
+	catalogs: [{ catalog: "rspress"; members: { scope: "r-*" } }, { catalog: "vitepress"; members: { scope: "v-*" } }];
+	commit: { scope: string };
+}>().toMatchTypeOf<SyncConfig>();
+
+// Setting both forms, or neither, is a type error.
+expectTypeOf<{
+	catalog: "a";
+	members: { scope: "b" };
+	catalogs: [{ catalog: "c"; members: { scope: "d" } }];
+}>().not.toMatchTypeOf<SyncConfig>();
+expectTypeOf<{ commit: { scope: "c" } }>().not.toMatchTypeOf<SyncConfig>();
+// An empty pair list is a type error.
+expectTypeOf<{ catalogs: [] }>().not.toMatchTypeOf<SyncConfig>();
+
 // bump is patch | minor only.
 expectTypeOf<{ catalog: "a"; members: { scope: "b" }; changeset: { bump: "major" } }>().not.toMatchTypeOf<SyncConfig>();
 

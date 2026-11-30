@@ -8,10 +8,7 @@ import type { ResolvedSync } from "../../../src/cli/sync/config.js";
 import { exportDrift, exportedCatalogNames, readServedCatalogs } from "../../../src/cli/sync/local-gate.js";
 
 const sync = (over: Partial<ResolvedSync> = {}): ResolvedSync => ({
-	catalog: "effected",
-	scope: "@x/*",
-	packages: undefined,
-	exclude: [],
+	pairs: [{ catalog: "effected", scope: "@x/*", packages: undefined, exclude: [] }],
 	changesetPath: ".changeset/catalog-sync.md",
 	bump: "patch",
 	commitScope: "effected",
@@ -32,6 +29,20 @@ const served = {
 describe("exportedCatalogNames", () => {
 	it("defaults to every served catalog except the sync catalog and its :peers and :exact twins", () => {
 		assert.deepStrictEqual(exportedCatalogNames(served, sync()), ["effected:build"]);
+	});
+	it("exportedCatalogNames excludes every pair and its :peers/:exact twins", () => {
+		const two = {
+			...served,
+			vitepress: { v: "^1.0.0" },
+			"vitepress:peers": { v: "^1.0.0" },
+			"vitepress:exact": { v: "1.0.0" },
+			vitepressish: { w: "^1.0.0" },
+		};
+		const pairs = [
+			{ catalog: "effected", scope: "@x/*", packages: undefined, exclude: [] },
+			{ catalog: "vitepress", scope: "v-*", packages: undefined, exclude: [] },
+		];
+		assert.deepStrictEqual(exportedCatalogNames(two, sync({ pairs })), ["effected:build", "vitepressish"]);
 	});
 	it("lets an explicit localCatalogs win", () => {
 		assert.deepStrictEqual(exportedCatalogNames(served, sync({ localCatalogs: ["effected"] })), ["effected"]);
