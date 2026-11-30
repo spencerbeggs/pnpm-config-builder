@@ -205,11 +205,14 @@ export interface PluginConfig {
 	 */
 	readonly update?: FieldInput<PnpmSettingType<"update">>;
 	/**
-	 * The default version catalog. Ships as `catalogs.default` and is a full
-	 * catalog: pnpm 12's nested form with `entries`, `mode`, `defaultSaveTarget`
-	 * and `unused` keys is also accepted.
+	 * The default version catalog. Ships as `catalogs.default`, pinned by
+	 * `overridesFromCatalogs`, checked for divergence and discovered by
+	 * `upgrade`: pnpm 12's nested form with `entries`, `mode`,
+	 * `defaultSaveTarget` and `unused` keys is also accepted. It takes no
+	 * `{ value, enforcement }` wrapper, and `:exact` / `:peers` need
+	 * `catalogs.default`.
 	 */
-	readonly catalog?: FieldInput<PnpmSettingType<"catalog">>;
+	readonly catalog?: PnpmSettingType<"catalog">;
 	/** Whether any resolution fails when a package violates minimum-release-age. */
 	readonly minimumReleaseAgeStrict?: FieldInput<PnpmSettingType<"minimumReleaseAgeStrict">>;
 	/** Whether to skip the release-age check when publish-time metadata is absent. */
