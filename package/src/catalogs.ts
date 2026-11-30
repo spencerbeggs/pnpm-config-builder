@@ -76,10 +76,48 @@ export interface CatalogDeclaration {
 	 * catalog. Only a single comparator (`^`, `~`, `>=`, `=` or none) on one
 	 * version derives; any other dependency fails the build unless its entry
 	 * sets `exact` (a value only where `upgrade` never rewrites the
-	 * dependency). Where `overridesFromCatalogs` pins a member, the exact
-	 * catalog names the pinned version.
+	 * dependency).
 	 */
 	readonly exact?: boolean;
+	/**
+	 * Locked release families over this catalog's entries. A member must be an
+	 * exact version, `upgrade` moves it only when asked, and each owner glob
+	 * pins the member on its regular dependency edges through `overrides`.
+	 */
+	readonly families?: readonly CatalogFamily[];
+}
+
+/**
+ * A locked release family: catalog entries that move together, only when
+ * asked, each pinned to its exact version on the dependency edges of the
+ * family's owners.
+ *
+ * @remarks
+ * `members` and `exclude` take exact names or globs over the same catalog's
+ * entries, and `exclude` wins. An exact name that is no entry, or a glob that
+ * matches none, fails the build, so a typo cannot silently shrink the family.
+ * After expansion a package belongs to at most one family in a config. Every
+ * member's `dependency` must be one exact version and its `source` must not
+ * be `"workspace"`: a locked entry is one `sync` never moves.
+ *
+ * Each owner glob emits one `overrides` entry per member,
+ * `"<owner>><member>": "<version>"`. pnpm applies such an override to a
+ * regular dependency edge only; it never changes what a peer edge resolves,
+ * so a member an owner reaches through a peer is fixed by the consumer's own
+ * `catalog:` dependency, which the exact rule already pins. No override ever
+ * pins a member graph-wide.
+ *
+ * @public
+ */
+export interface CatalogFamily {
+	/** The family's name, unique within its catalog; `upgrade --family` selects by it. */
+	readonly name: string;
+	/** Exact entry names or globs over this catalog's entries (`effect`, `@effect/*`). */
+	readonly members: readonly string[];
+	/** Exact entry names or globs removed from `members`; wins over `members`. */
+	readonly exclude?: readonly string[];
+	/** Package-name globs (`@effected/*`) whose regular dependency edges into the members are pinned. */
+	readonly owners?: readonly string[];
 }
 
 /**

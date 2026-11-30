@@ -19,7 +19,6 @@ const PLUGIN_KEYS = {
 	name: true,
 	sync: true,
 	local: true,
-	overridesFromCatalogs: true,
 } as const satisfies Record<Exclude<keyof PluginConfig, ManagedField>, true>;
 
 /** Every `SyncConfig` key, top level then nested. A new key breaks typecheck here. */

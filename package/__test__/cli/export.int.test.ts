@@ -49,7 +49,7 @@ export const plugin = PnpmConfigPlugin({
 	}).pipe(provideNodeFs),
 );
 
-it.effect("writes an opted-in exact catalog beside the base catalog, following the frozen override", () =>
+it.effect("writes an opted-in exact catalog beside the base catalog, with a family's owner-scoped override", () =>
 	Effect.gen(function* () {
 		const dir = mkdtempSync(join(tmpdir(), "rpc-exact-"));
 		const configFile = join(dir, "savvy.build.ts");
@@ -58,8 +58,13 @@ it.effect("writes an opted-in exact catalog beside the base catalog, following t
 			`import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
- catalogs: { effected: { exact: true, packages: { effect: "~4.1.3", "@effected/npm": "^0.34.0" } } },
- overridesFromCatalogs: { catalog: "effected", include: ["effect"] },
+ catalogs: {
+  effected: {
+   exact: true,
+   packages: { effect: "4.1.3", "@effected/npm": "^0.34.0" },
+   families: [{ name: "effect", members: ["effect"], owners: ["@effected/*"] }],
+  },
+ },
 });
 `,
 			"utf8",
@@ -71,7 +76,7 @@ export const plugin = PnpmConfigPlugin({
 		const catalogs = out.catalogs as Record<string, unknown>;
 		expect(catalogs.effected).toEqual({ effect: "4.1.3", "@effected/npm": "^0.34.0" });
 		expect(catalogs["effected:exact"]).toEqual({ effect: "4.1.3", "@effected/npm": "0.34.0" });
-		expect(out.overrides).toEqual({ "effect@^4.0.0": "4.1.3" });
+		expect(out.overrides).toEqual({ "@effected/*>effect": "4.1.3" });
 	}).pipe(provideNodeFs),
 );
 

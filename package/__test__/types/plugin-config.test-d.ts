@@ -48,11 +48,10 @@ type Mutual<A, B> = MutualExact<DeepMutable<A>, DeepMutable<B>>;
 type MutualExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // 1) Key coverage: PluginConfig's keys (minus catalogs, the export-only
-//    `local` key, the metadata-only `name` key, and the build-time
-//    `overridesFromCatalogs` directive and the CLI-only `sync` block, which are folded under `overrides` and is
-//    not a pnpm field) exactly equal the value-checked descriptor keys plus
-//    publicHoistPattern.
-type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "overridesFromCatalogs" | "sync">;
+//    `local` key, the metadata-only `name` key, and the CLI-only `sync` block,
+//    which is not a pnpm field) exactly equal the value-checked descriptor keys
+//    plus publicHoistPattern.
+type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "sync">;
 type DerivedKeys =
 	| keyof DerivedPluginConfig
 	| "catalog"

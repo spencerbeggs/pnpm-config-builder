@@ -1,0 +1,157 @@
+import { GlobPattern } from "@effected/glob";
+import { OverrideKey } from "@effected/pnpm";
+import { VersionSpecifier } from "@effected/semver";
+import { Result } from "effect";
+import type { CatalogDeclaration, CatalogFamily } from "../catalogs.js";
+import { dependencyOf, sourceOf } from "../catalogs.js";
+
+/**
+ * Every family in a config, resolved: each member package with the catalog
+ * and family that lock it and its exact version, and the owner-scoped
+ * `overrides` the families generate.
+ *
+ * @internal
+ */
+export interface FamilyResolution {
+	/** Each family member by package name; a package belongs to at most one family. */
+	readonly members: ReadonlyMap<
+		string,
+		{ readonly catalog: string; readonly family: string; readonly version: string }
+	>;
+	/** `"<owner>><member>": "<version>"` for every owner glob and member, before authored overrides merge in. */
+	readonly overrides: Readonly<Record<string, string>>;
+}
+
+/**
+ * The entries one `members` or `exclude` list selects. An exact name must be
+ * an entry and a glob must match one, so a typo fails instead of silently
+ * shrinking the family.
+ */
+function select(
+	patterns: readonly string[],
+	entries: readonly string[],
+	catalog: string,
+	at: string,
+	list: "member" | "exclude",
+): Set<string> {
+	const selected = new Set<string>();
+	for (const pattern of patterns) {
+		const compiled = GlobPattern.compileResult(pattern);
+		if (Result.isFailure(compiled))
+			throw new Error(`${at}: ${list} "${pattern}" is not a valid glob: ${compiled.failure.message}`);
+		const glob = compiled.success;
+		if (!glob.hasMagic) {
+			if (!entries.includes(pattern))
+				throw new Error(`${at}: ${list} "${pattern}" is not an entry of catalog "${catalog}"`);
+			selected.add(pattern);
+			continue;
+		}
+		const matched = entries.filter((name) => glob.matches(name));
+		if (matched.length === 0)
+			throw new Error(`${at}: ${list} glob "${pattern}" matches no entry of catalog "${catalog}"`);
+		for (const name of matched) selected.add(name);
+	}
+	return selected;
+}
+
+/** The plain version an exact dependency names, or `null` for any range, tag or operator. */
+function exactVersionOf(dependency: string): string | null {
+	const parsed = Result.getOrNull(VersionSpecifier.parseResult(dependency));
+	return parsed === null || parsed.operator !== "" ? null : parsed.version.toString();
+}
+
+/**
+ * Resolve every catalog's `families`: expand `members` and `exclude` over the
+ * catalog's entries, check each member is locked (exact, not a workspace
+ * entry, in one family only), and generate one owner-scoped override per
+ * owner glob and member. Pure; throws an `Error` naming the catalog and
+ * family on any violation, which freeze reports as a `ConfigError`.
+ *
+ * @remarks
+ * Owners are emitted as pnpm parent selectors written as authored, globs
+ * included: pnpm 12.24 matches `own-*>is-number` against a parent named
+ * `own-a` (measured), so no expansion is needed. The override pins regular
+ * dependency edges only; pnpm never applies one to a peer edge.
+ *
+ * @internal
+ */
+export function resolveFamilies(catalogs: Readonly<Record<string, CatalogDeclaration>>): FamilyResolution {
+	const members = new Map<string, { catalog: string; family: string; version: string }>();
+	const overrides: Record<string, string> = {};
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (typeof decl !== "object" || decl === null || typeof decl.packages !== "object" || decl.packages === null) {
+			continue;
+		}
+		if (decl.families === undefined) continue;
+		if (!Array.isArray(decl.families)) throw new Error(`catalogs: families of catalog "${catalog}" is not a list`);
+		const entries = Object.keys(decl.packages);
+		const names = new Set<string>();
+		for (const family of decl.families as readonly CatalogFamily[]) {
+			const at = `catalogs: family "${family?.name}" in catalog "${catalog}"`;
+			if (typeof family?.name !== "string" || family.name === "") {
+				throw new Error(`catalogs: a family in catalog "${catalog}" has no name`);
+			}
+			if (names.has(family.name)) throw new Error(`${at}: family "${family.name}" is declared twice`);
+			names.add(family.name);
+			if (!Array.isArray(family.members)) throw new Error(`${at}: members is not a list`);
+			const excluded = select(family.exclude ?? [], entries, catalog, at, "exclude");
+			const chosen = [...select(family.members, entries, catalog, at, "member")].filter((name) => !excluded.has(name));
+			if (chosen.length === 0) throw new Error(`${at}: the family has no members once exclude applies`);
+			const locked: Array<readonly [string, string]> = [];
+			for (const name of chosen) {
+				const spec = decl.packages[name] as CatalogDeclaration["packages"][string];
+				const prior = members.get(name);
+				if (prior !== undefined) {
+					throw new Error(
+						`catalogs: "${name}" is in family "${prior.family}" (catalog "${prior.catalog}") and family "${family.name}" (catalog "${catalog}"); a package belongs to one family`,
+					);
+				}
+				if (sourceOf(spec) === "workspace") {
+					throw new Error(
+						`${at}: member "${name}" in catalog "${catalog}" has source "workspace", which sync moves; a locked family member cannot be a workspace entry`,
+					);
+				}
+				const dependency = dependencyOf(spec);
+				const version = exactVersionOf(dependency);
+				if (version === null) {
+					throw new Error(
+						`${at}: member "${name}" has dependency "${dependency}", which is not an exact version; a family member must be exact`,
+					);
+				}
+				members.set(name, { catalog, family: family.name, version });
+				locked.push([name, version]);
+			}
+			for (const owner of family.owners ?? []) {
+				for (const [name, version] of locked) overrides[`${owner}>${name}`] = version;
+			}
+		}
+	}
+	return { members, overrides };
+}
+
+/**
+ * The canonical spelling of an `overrides` key, so `" own>effect"` and
+ * `"own>effect"` are recognised as one selector; a key pnpm cannot parse is
+ * kept as written (the settings schema refuses it later).
+ */
+function canonicalSelector(key: string): string {
+	const parsed = OverrideKey.parseResult(key);
+	return Result.isSuccess(parsed) ? parsed.success.format() : key;
+}
+
+/**
+ * Merge the family-generated overrides under the authored ones. An authored
+ * selector wins even when it spells a generated one differently: the
+ * generated entry is dropped, so pnpm never sees one selector twice.
+ *
+ * @internal
+ */
+export function mergeOverrides(
+	authored: Readonly<Record<string, string>>,
+	generated: Readonly<Record<string, string>>,
+): Record<string, string> {
+	const authoredSelectors = new Set(Object.keys(authored).map(canonicalSelector));
+	const kept = Object.entries(generated).filter(([key]) => !authoredSelectors.has(canonicalSelector(key)));
+	return { ...Object.fromEntries(kept), ...authored };
+}

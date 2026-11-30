@@ -1,7 +1,6 @@
 import type { PnpmSettingType } from "@effected/pnpm/settings";
 import type { CatalogDeclaration } from "./catalogs.js";
 import type { AllowedVersionsFromCatalogs } from "./plugin/allowed-versions.js";
-import type { OverridesFromCatalogs } from "./plugin/overrides-from-catalogs.js";
 import type { Enforcement } from "./runtime/types.js";
 
 /**
@@ -117,7 +116,7 @@ export interface PluginConfig {
 		 */
 		readonly localPatchesDir?: string;
 	} & {
-		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "overridesFromCatalogs" | "sync">]?:
+		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "sync">]?:
 			| PluginConfig[K]
 			| LocalDirective<PluginConfig[K]>;
 	};
@@ -164,19 +163,12 @@ export interface PluginConfig {
 	/**
 	 * Security version overrides, keyed by package selector. Also accepts pnpm
 	 * 12's nested form, `{ rules, unused? }`: `rules` ships as `overrides` and
-	 * `unused` as `warnUnusedOverrides`.
+	 * `unused` as `warnUnusedOverrides`. A catalog family's owner-scoped pins
+	 * merge in beneath these, and an authored selector wins on a clash.
 	 */
 	readonly overrides?: FieldInput<PnpmSettingType<"overrides">>;
 	/** Whether pnpm warns about overrides no dependency matches; also written as `overrides.unused`. */
 	readonly warnUnusedOverrides?: FieldInput<PnpmSettingType<"warnUnusedOverrides">>;
-	/**
-	 * Derive `overrides` from a catalog (or several), pinning every member of a
-	 * release family to its exact catalog version across the whole consumer
-	 * graph. Resolved and merged under `overrides` at build time, so the
-	 * pnpmfile, `export` and `preview` all carry the result; an authored
-	 * `overrides` entry wins on a selector clash. Not a pnpm field itself.
-	 */
-	readonly overridesFromCatalogs?: OverridesFromCatalogs | readonly OverridesFromCatalogs[];
 	/** Peer dependency rules: allowed versions plus ignore/allow-any lists. */
 	readonly peerDependencyRules?: FieldInput<{
 		readonly allowedVersions?: Record<string, string>;
@@ -209,12 +201,11 @@ export interface PluginConfig {
 	 */
 	readonly update?: FieldInput<PnpmSettingType<"update">>;
 	/**
-	 * The default version catalog. Ships as `catalogs.default`, pinned by
-	 * `overridesFromCatalogs`, checked for divergence and discovered by
-	 * `upgrade`: pnpm 12's nested form with `entries`, `mode`,
-	 * `defaultSaveTarget` and `unused` keys is also accepted. It takes no
-	 * `{ value, enforcement }` wrapper, and `:exact` / `:peers` need
-	 * `catalogs.default`.
+	 * The default version catalog. Ships as `catalogs.default`, checked for
+	 * divergence and discovered by `upgrade`: pnpm 12's nested form with
+	 * `entries`, `mode`, `defaultSaveTarget` and `unused` keys is also
+	 * accepted. It takes no `{ value, enforcement }` wrapper, and `:exact`,
+	 * `:peers` and `families` need `catalogs.default`.
 	 */
 	readonly catalog?: PnpmSettingType<"catalog">;
 	/** Whether any resolution fails when a package violates minimum-release-age. */

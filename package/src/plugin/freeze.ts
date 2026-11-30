@@ -1,13 +1,13 @@
 import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
-import { Data, Effect, Schema } from "effect";
+import { Data, Effect, Predicate, Schema } from "effect";
 import type { CatalogDeclaration } from "../catalogs.js";
 import { normalizeCatalogs } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
-import { pinCatalogs, resolveOverrides } from "./overrides-from-catalogs.js";
+import { mergeOverrides, resolveFamilies } from "./families.js";
 import { desugarSecondForms, isWrappedField } from "./second-forms.js";
 
 export { isWrappedField };
@@ -83,7 +83,7 @@ const SUCCESSOR_HINTS: Readonly<Record<string, string>> = {
 };
 
 /** Config keys that are not pnpm settings: the plugin's own metadata and directives. */
-const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs", "sync"]);
+const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "sync"]);
 
 /**
  * The first entry key an earlier release read that this one does not, as a
@@ -146,6 +146,16 @@ export function freeze(
 				desugarSecondForms(authored as unknown as Record<string, unknown>, "config") as unknown as PluginConfig,
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
+		// The directive's catalog-wide pins are gone: a family with owners scopes
+		// them, and a plain override still writes anything else.
+		if (Object.hasOwn(config, "overridesFromCatalogs")) {
+			return yield* Effect.fail(
+				new ConfigError({
+					message:
+						"`overridesFromCatalogs` is removed: declare a family with `owners` on the catalog (`catalogs.<name>.families`), or write `overrides`, instead",
+				}),
+			);
+		}
 		const removed = removedEntryKey(config.catalogs);
 		if (removed !== undefined) return yield* Effect.fail(new ConfigError({ message: removed }));
 		const base: Base = {};
@@ -158,6 +168,13 @@ export function freeze(
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
 		base.catalogs = yield* validateField("catalogs", CatalogsSchema, normalized);
+		// Families lock exact entries, so nothing in the served catalogs changes:
+		// they contribute only the owner-scoped overrides merged below.
+		const { overrides: generated } = yield* Effect.try({
+			try: () => resolveFamilies(config.catalogs),
+			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
+		});
+		const hasGenerated = Object.keys(generated).length > 0;
 		// The runtime cannot tell a derived `<name>:exact` from an authored catalog,
 		// so the names that carry one travel in the manifest options. Read them from
 		// the declarations, not the `:exact` suffix, which an authored name can carry.
@@ -194,29 +211,27 @@ export function freeze(
 		for (const [field, reg] of Object.entries(FIELD_REGISTRY)) {
 			if (field === "catalogs" || field === "catalog") continue;
 			let raw = (config as unknown as Record<string, unknown>)[field];
-			// `overridesFromCatalogs` is a directive beside `overrides`, not a managed
-			// field of its own: with it present, an unauthored `overrides` still
-			// materializes so the derived table has somewhere to land.
-			if (raw === undefined && field === "overrides" && config.overridesFromCatalogs !== undefined) raw = {};
+			// Family-generated overrides need somewhere to land: with any present, an
+			// unauthored `overrides` still materializes.
+			if (raw === undefined && field === "overrides" && hasGenerated) raw = {};
 			if (raw === undefined) continue;
 			const decl = normalizeField(raw);
 			const schema = FIELD_SCHEMAS[field as keyof typeof FIELD_SCHEMAS];
-			// Two fields carry build-time directives that derive entries from the
-			// catalogs: `peerDependencyRules.allowedVersionsFromCatalogs` folds into
+			// Two fields carry entries derived from the catalogs:
+			// `peerDependencyRules.allowedVersionsFromCatalogs` folds into
 			// `allowedVersions` (and is stripped so the value passes the schema), and
-			// `overridesFromCatalogs` folds under `overrides`. Both are baked into
-			// `base` here, so the runtime pnpmfile, `export` and `preview` all emit them.
+			// the families' owner-scoped pins merge under `overrides`. Both are baked
+			// into `base` here, so the runtime pnpmfile, `export` and `preview` all
+			// emit them. An authored `overrides` that is not a record goes to the
+			// schema untouched, which refuses it rather than losing it in a merge.
 			const value =
 				field === "peerDependencyRules"
 					? yield* Effect.try({
 							try: () => resolvePeerDependencyRules(decl.value, config.catalogs),
 							catch: directiveError,
 						})
-					: field === "overrides"
-						? yield* Effect.try({
-								try: () => resolveOverrides(decl.value, config.overridesFromCatalogs, config.catalogs),
-								catch: directiveError,
-							})
+					: field === "overrides" && hasGenerated && Predicate.isObject(decl.value) && !Array.isArray(decl.value)
+						? mergeOverrides(decl.value as Record<string, string>, generated)
 						: decl.value;
 			base[field] = yield* validateField(field, schema, value);
 			manifest[field] = {
@@ -225,21 +240,6 @@ export function freeze(
 				...(decl.options ? { options: decl.options } : {}),
 			};
 		}
-		// A catalog member the overrides directive pins ships the pinned version,
-		// not its authored range: pnpm never applies an override to a `catalog:`
-		// specifier, so the two must name the same version. Runs after the loop so
-		// it reads the final `overrides`, hand-authored winners included.
-		// pinCatalogs throws when a range override wins over a member the exact catalog names.
-		base.catalogs = yield* Effect.try({
-			try: () =>
-				pinCatalogs(
-					base.catalogs as Record<string, Record<string, string>>,
-					base.overrides,
-					config.overridesFromCatalogs,
-					config.catalogs,
-				),
-			catch: directiveError,
-		});
 		// `base.catalogs` is unconditionally decoded above; a missing/invalid
 		// catalogs map already fails as `Invalid catalogs: …`, so no further guard.
 		return { base, manifest, name: config.name };
