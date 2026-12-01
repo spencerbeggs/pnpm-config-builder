@@ -764,12 +764,15 @@ export function syncCheckView(doc: SyncCheckDoc): Document {
 	const catalogs = new Set(doc.sections.flatMap((s) => (s.catalog === undefined ? [] : [s.catalog])));
 	const named = (heading: string, catalog: string | undefined): string =>
 		catalogs.size > 1 && catalog !== undefined ? heading.replace(/:$/, ` (catalog ${catalog}):`) : heading;
-	return failing.map((s) => {
+	// One run of the remedy repairs every pair, so a report over several
+	// catalogs prints each distinct remedy once, after all of them.
+	const remedyAtEnd = catalogs.size > 1;
+	const blocks = failing.map((s) => {
 		if (s.status === "findings") {
 			return Doc.section(undefined, [
 				Doc.line(named(findingsHeading(s.section, s.rows.length), s.catalog)),
 				Doc.lines(s.rows, { wrap: false }),
-				Doc.line(s.remedy),
+				...(remedyAtEnd ? [] : [Doc.line(s.remedy)]),
 			]);
 		}
 		const heading =
@@ -784,6 +787,9 @@ export function syncCheckView(doc: SyncCheckDoc): Document {
 			),
 		]);
 	});
+	if (!remedyAtEnd) return blocks;
+	const remedies = [...new Set(failing.flatMap((s) => (s.status === "findings" ? [s.remedy] : [])))];
+	return [...blocks, ...remedies.map((r) => Doc.section(undefined, [Doc.line(r)]))];
 }
 
 /** One move as a report line: `catalog.pkg  from -> to`. */

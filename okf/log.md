@@ -11,6 +11,8 @@
 * Updated No execution of the config
 * Updated The kit's settings catalog decides what the plugin supports
 * Updated sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
+* Updated sync command
+* Updated upgrade command
 
 ## 2026-11-30
 

@@ -155,4 +155,19 @@ describe("summaryDoc", () => {
 		expect(separatorColumns.length).toBeGreaterThan(1);
 		expect(new Set(separatorColumns).size).toBe(1);
 	});
+
+	it("says how many up-to-date rows the display filter hid", () => {
+		const text = plainText(
+			summaryDoc([], undefined, undefined, {
+				hidden: { upToDate: 4, workspace: 0, families: 0, members: 0 },
+				locked: [],
+			}),
+		);
+		expect(text).toContain("0 to update · 0 major · 0 resync · 4 up to date (hidden; --full shows them)");
+	});
+
+	it("keeps the tally byte-identical when nothing is hidden", () => {
+		expect(plainText(summaryDoc(decisions))).toContain("1 to update · 0 major · 0 resync · 0 up to date");
+		expect(plainText(summaryDoc(decisions))).not.toContain("hidden");
+	});
 });

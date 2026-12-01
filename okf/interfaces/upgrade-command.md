@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:30:13Z
+  at: 2026-12-01T00:27:45Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: cd733fb7dc1c4076
+    body: 68af0012dfe95b3a
 ---
 
 # upgrade command
@@ -54,10 +54,15 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
 - `--preview` — a non-interactive projection: discover → resolve → plan
   → take the default picks → print a colored summary → exit; no walk, no
   write (`runUpgradePreview`, `upgrade.ts:567-601`).[^upgrade-ts]
-- `--full` — includes up-to-date packages in the non-interactive
-  projection printed by `--preview` and by the non-TTY fallback
-  (`projectDecisions`, `upgrade.ts:534-564`). It has no effect on the
-  interactive table, which always shows every discovered row.[^upgrade-ts]
+- `--full` — includes up-to-date packages, workspace rows (dimmed,
+  `(workspace; sync moves it)`) and locked family rows (`▸ family: <name>
+  (N members, locked, K newer)`) in the non-interactive projection printed
+  by `--preview` and by the non-TTY fallback (`projectPreview`). It has no
+  effect on the interactive table, which always shows every discovered row.
+  Without `--full` those rows stay hidden, but the summary tally counts every
+  evaluated entry and marks the hidden counts `(hidden; --full shows them)`,
+  so `0 up to date` never means "nothing was evaluated". The JSON documents
+  are unchanged.[^upgrade-ts]
 - `--check` — a pure drift gate; see below.
 - `--family <name>` (repeatable) — also move the members of this locked
   family under `--yes`, `--check` and `--dry-run`, and open its group in the

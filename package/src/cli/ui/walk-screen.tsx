@@ -10,8 +10,10 @@ import { computeGroupPeers } from "../interop-live.js";
 import { TONES } from "../render/tone.js";
 import type { TableKey, TableState } from "../walk-reducer.js";
 import {
+	WORKSPACE_ROW_NOTE,
 	cellTone,
 	displayCandidates,
+	familyDetail,
 	initTable,
 	peerFor,
 	tableDecisions,
@@ -142,7 +144,7 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 				if (row.kind === "group") {
 					const isOpen = state.open.includes(row.family);
 					const newer = row.members.filter((m) => !items[m].upToDate).length;
-					const detail = `${Fmt.plural(row.members.length, "member")}, locked${newer > 0 ? `, ${newer} newer` : ""}`;
+					const detail = familyDetail(row.members.length, newer);
 					rows.push(
 						<Text key={`fam-${row.family}`} wrap="truncate-end">
 							{cursorMark}
@@ -160,7 +162,7 @@ export function makeWalkScreen(props: WalkScreenProps): Screen<Decision[]> {
 						<Text key={`${item.entry.catalog}/${item.entry.pkg}`} wrap="truncate-end">
 							{"  "}
 							<Styled token="muted">
-								{`${Fmt.pad(Fmt.sanitize(item.entry.pkg), pkgWidth + 2)}${Fmt.sanitize(item.entry.currentRange)}  (workspace; sync moves it)`}
+								{`${Fmt.pad(Fmt.sanitize(item.entry.pkg), pkgWidth + 2)}${Fmt.sanitize(item.entry.currentRange)}  ${WORKSPACE_ROW_NOTE}`}
 							</Styled>
 						</Text>,
 					);

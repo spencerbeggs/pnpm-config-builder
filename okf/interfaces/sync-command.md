@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/sync.ts
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:44Z
+  at: 2026-12-01T00:27:45Z
 sources:
   - id: sync-ts
     resource: ../../package/src/cli/commands/sync.ts
@@ -25,7 +25,7 @@ tags:
   - config
 x-okfit-integrity:
   generated:
-    body: 913517554b2d0900
+    body: fbdb9a16a2e7ce0b
 ---
 
 # sync command
@@ -117,7 +117,9 @@ error:
   `catalog`, also with a single pair; a failure no one pair owns (an
   unreadable workspace or release plan) is one `error` section with no
   `catalog`. With more than one pair, a text heading ends
-  `(catalog <name>)`.
+  `(catalog <name>)`, and the text view prints each distinct remedy once,
+  after every section, instead of under each one. A one-pair text view keeps
+  the remedy under its findings. The JSON `remedy` stays on every section.
 - Each section is `ok`, `findings` (an answer: the tree is out of sync) or
   `error` (the section could not be evaluated; `kind` names the cause).
 - `evaluated` is `false` when any section is `error`; branch on it before

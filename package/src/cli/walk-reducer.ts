@@ -2,6 +2,19 @@ import { Fmt } from "@effected/cli-kit";
 import type { Candidate } from "./types.js";
 import type { Decision, WalkItem } from "./walk-types.js";
 
+/** The note on a workspace row, which `upgrade` shows as context and `sync` moves. @internal */
+export const WORKSPACE_ROW_NOTE = "(workspace; sync moves it)";
+
+/**
+ * The detail of a locked family's row: how many members it holds and how many
+ * have a newer version on offer. The dialog and `--preview --full` both print it.
+ *
+ * @internal
+ */
+export function familyDetail(memberCount: number, newer: number): string {
+	return `${Fmt.plural(memberCount, "member")}, locked${newer > 0 ? `, ${newer} newer` : ""}`;
+}
+
 /** State of the interactive table: one radio-group selection per row. */
 export interface TableState {
 	/** Index into `tableRows(items, open)` of the row under the cursor. */

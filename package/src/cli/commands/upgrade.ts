@@ -24,6 +24,7 @@ import { failureDoc, warningDoc } from "../render/report.js";
 import { RegistryResolver, ResolveError } from "../resolve.js";
 import { applyEdits } from "../rewrite.js";
 import { filterEntriesByCatalog, findConfigFiles, pickConfigCandidate } from "../select-file.js";
+import type { LockedFamilyRow, SummaryScope } from "../summary.js";
 import { summaryDoc } from "../summary.js";
 import type { CatalogEntry, Edit, PlannedEdit } from "../types.js";
 import type { ProgressEvent } from "../ui/progress.js";
@@ -774,6 +775,93 @@ export function projectDecisions(items: readonly WalkItem[], full: boolean): Dec
 }
 
 /**
+ * Project every evaluated entry for `--preview` and the non-interactive
+ * `--dry-run`: the rows the projection shows, and a scope counting what the
+ * display filter left out, so the summary tallies the whole catalog. Under
+ * `full` the workspace rows and the locked family rows join the table as the
+ * dialog shows them.
+ *
+ * @internal
+ */
+export function projectPreview(
+	items: readonly WalkItem[],
+	families: readonly string[],
+	full: boolean,
+): { decisions: Decision[]; scope: SummaryScope } {
+	const decisions: Decision[] = [];
+	const locked = new Map<string, LockedFamilyRow>();
+	let hiddenUpToDate = 0;
+	let hiddenWorkspace = 0;
+	for (const item of items) {
+		const { entry } = item;
+		if (item.readOnly === true) {
+			const keep = item.candidates.find((c) => c.kind === "keep");
+			if (full && keep) decisions.push({ item, chosen: keep });
+			else hiddenWorkspace++;
+			continue;
+		}
+		if (entry.family !== undefined && !families.includes(entry.family)) {
+			const key = `${entry.catalog}\0${entry.family}`;
+			const seen = locked.get(key);
+			const newer = item.upToDate ? 0 : 1;
+			locked.set(
+				key,
+				seen === undefined
+					? { catalog: entry.catalog, family: entry.family, members: 1, newer }
+					: { ...seen, members: seen.members + 1, newer: seen.newer + newer },
+			);
+			continue;
+		}
+		const projected = projectDecisions([item], full);
+		if (projected.length === 0) hiddenUpToDate++;
+		else decisions.push(...projected);
+	}
+	const rows = [...locked.values()];
+	return {
+		decisions,
+		scope: {
+			hidden: {
+				upToDate: hiddenUpToDate,
+				workspace: hiddenWorkspace,
+				families: full ? 0 : rows.length,
+				members: full ? 0 : rows.reduce((n, r) => n + r.members, 0),
+			},
+			locked: full ? rows : [],
+		},
+	};
+}
+
+/**
+ * The preview document of a catalog source: every entry is evaluated (the
+ * registry-owned ones, locked family members included, resolved), then
+ * {@link projectPreview} decides what shows.
+ *
+ * @internal
+ */
+function previewOf(
+	entries: readonly CatalogEntry[],
+	families: readonly string[],
+	resolver: Resolver,
+	gate: ReleaseAgeGate,
+	full: boolean,
+) {
+	return Effect.gen(function* () {
+		const { moving, locked } = partitionEntries(entries, "npm", families);
+		const versions = yield* resolveGatedVersions(
+			[...moving, ...locked],
+			resolver,
+			gate,
+			yield* Clock.currentTimeMillis,
+		);
+		const items = yield* buildWalkItems(entries, versions.gated).pipe(
+			Effect.mapError((e) => new UpgradeError({ message: e.message })),
+		);
+		const { decisions, scope } = projectPreview(items, families, full);
+		return { doc: summaryDoc(decisions, undefined, undefined, scope), versions };
+	});
+}
+
+/**
  * Build the `--preview` projection without writing: the summary document, and
  * the packages the registry could not resolve (which render as up to date and
  * would otherwise be invisible in the projection).
@@ -795,18 +883,9 @@ export function runUpgradePreview(opts: {
 > {
 	return Effect.gen(function* () {
 		const read = yield* readCatalogSource(opts.file, opts.catalog);
-		// The projection of `--yes`, so it shows exactly what `--yes` would move.
-		const entries = partitionEntries(read.entries, "npm", opts.families).moving;
 		const gate = yield* computeGate(read.source, opts.file, opts.resolver);
-		const versions = yield* resolveGatedVersions(entries, opts.resolver, gate, yield* Clock.currentTimeMillis);
-		const items = yield* buildWalkItems(entries, versions.gated).pipe(
-			Effect.mapError((e) => new UpgradeError({ message: e.message })),
-		);
-		return {
-			doc: summaryDoc(projectDecisions(items, opts.full)),
-			unresolved: versions.unresolved,
-			causes: versions.causes,
-		};
+		const { doc, versions } = yield* previewOf(read.entries, opts.families ?? [], opts.resolver, gate, opts.full);
+		return { doc, unresolved: versions.unresolved, causes: versions.causes };
 	});
 }
 
@@ -1348,20 +1427,12 @@ export const upgradeCommand = Command.make(
 			// auto-picked defaults the user never got to choose, and would silently skip
 			// the interop reconcile — so the "preview" would not match what an apply does.
 			if (!(yield* CliInteractive)) {
-				// The non-interactive projection of `--yes`: what it would move, nothing else.
-				const owned = partitionEntries(entries, "npm", families).moving;
-				const versions = yield* resolveGatedVersions(owned, resolver, gate, yield* Clock.currentTimeMillis);
-				const items = yield* buildWalkItems(owned, versions.gated).pipe(
-					Effect.mapError((e) => new UpgradeError({ message: e.message })),
-				);
+				// The projection of `--yes`: what it would move, with every other entry counted.
+				const { doc: projection, versions } = yield* previewOf(entries, families, resolver, gate, full);
 				const note = dryRun
 					? "(dry run — nothing written)"
 					: "(not interactive — run with --yes to apply, or in a terminal to choose)";
-				yield* Doc.print([
-					...summaryDoc(projectDecisions(items, full)),
-					Doc.line(""),
-					Doc.line(Doc.text(note, "muted")),
-				]);
+				yield* Doc.print([...projection, Doc.line(""), Doc.line(Doc.text(note, "muted"))]);
 				return yield* warnUnresolved(versions.unresolved, versions.causes);
 			}
 			const { versions, items, interopByCatalog, interopModels, pinned } = yield* withProgress((report) =>
