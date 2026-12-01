@@ -4,6 +4,11 @@
  * (plugin names replace, local names are preserved); every other key in the
  * parsed file is kept verbatim. Nothing is deleted. Pure.
  *
+ * The per-package merge of a catalog both sides hold is not done here:
+ * `effectiveManaged` has already laid each managed catalog over the file's
+ * own, so the value replacing a name already carries the file-only packages
+ * (unless `local.catalogs` asked for a rewrite).
+ *
  * @internal
  */
 export function overlayWorkspace(

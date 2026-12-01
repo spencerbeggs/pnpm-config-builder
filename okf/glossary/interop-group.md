@@ -5,13 +5,13 @@ description: The set of interop-marked packages within one catalog, reconciled a
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-25T19:25:41Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: interop-impl
     resource: ../../package/src/cli/interop.ts
 x-okfit-integrity:
   generated:
-    body: ddb4b30a6588a5f5
+    body: d374fb03d71fdf8d
 ---
 
 # interop group
@@ -31,6 +31,11 @@ reconciliation:
   in-group consumer's declared peer range would still accept, and
   capping the derived range with a caret at that lowest
   floor[^interop-impl].
+
+A member's `peerDependencies` come from the registry, except a
+`source: "workspace"` member's, which are read from its own `package.json`
+(semver-range peers only; `catalog:` and `workspace:` peers are
+dropped)[^interop-impl].
 
 "Ceiling" and "floor" are this reconciliation's own vocabulary: the
 ceiling is the highest version a member can resolve to before it starts

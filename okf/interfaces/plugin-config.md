@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:44Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: define-plugin
     resource: ../../package/src/define-plugin.ts
@@ -25,7 +25,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: 0a9a125cfe1fb7f9
+    body: cd475b5122f2de43
 ---
 
 # PnpmConfigPlugin authoring surface
@@ -119,6 +119,12 @@ the default enforcement per field.[^define-plugin]
   `local` does not accept it. The build reads it for one check only: a
   `source: "workspace"` entry in a catalog no sync pair owns (or any, with no
   `sync` block) fails the build. See [sync config](#the-sync-block) below.
+- A catalog must never hold the plugin's own `name`: an entry under that
+  name in any declaration's `packages`, whatever its `source`, fails the
+  build with `catalogs: "<name>" in catalog "<catalog>" is the plugin
+  itself; a plugin must never serve its own name (every catalog rewrite
+  would bump it, a release loop with no end). Remove the entry.` That covers
+  the derived `:peers` and `:exact` catalogs and the default catalog.
 - Every catalog level is a closed key set, and an unknown key fails the
   build naming the key, its catalog, package or family, and the nearest
   valid key: a declaration takes `packages`, `exact` and `families`, an

@@ -1,3 +1,4 @@
+import { dirname } from "node:path";
 import type { Document } from "@effected/cli-kit";
 import { CliDoc, CliExit, CliFormat, CliInteractive, CliMessage, Doc, Fmt } from "@effected/cli-kit";
 import { CliUi } from "@effected/cli-kit/ui";
@@ -13,8 +14,15 @@ import { WorkingDirectory } from "../cwd.js";
 import { discoverCatalogEntries } from "../discover.js";
 import { buildEdits, entryEdits } from "../edits.js";
 import { evaluatePluginConfig } from "../evaluate.js";
-import type { GroupMember, InteropConflict } from "../interop.js";
-import { buildInteropEdits, interopEntryChanged, makePeerFetcher, runInterop } from "../interop.js";
+import type { GroupMember, InteropConflict, ManifestPeers } from "../interop.js";
+import {
+	buildInteropEdits,
+	interopEntryChanged,
+	makePeerFetcher,
+	runInterop,
+	withWorkspacePeers,
+	workspaceMembers,
+} from "../interop.js";
 import type { GroupModel } from "../interop-live.js";
 import { buildGroupModel, computeGroupPeers } from "../interop-live.js";
 import { derivePeerRange } from "../peer-range.js";
@@ -35,6 +43,7 @@ import { versionKeyOf } from "../version-key.js";
 import { buildWalkItems } from "../walk-plan.js";
 import type { Decision, WalkItem } from "../walk-types.js";
 import type { SkippedChangeset, WorkspaceResolver } from "../workspace-resolve.js";
+import { findWorkspaceRoot, manifestPeerReader } from "../workspace-resolve.js";
 
 /**
  * Typed failure raised when the upgrade run cannot complete.
@@ -481,6 +490,8 @@ export function runUpgrade(opts: {
 	owns?: UpgradeOwnership;
 	/** Locked families to unlock (`--family`); their members move, each to its own latest within its breaking line (the major from 1.0, the minor for 0.x). */
 	families?: readonly string[];
+	/** Reads a workspace interop member's own peers; by default from the workspace holding `file`. */
+	manifestPeers?: ManifestPeers;
 }): Effect.Effect<UpgradeRunResult, UpgradeError, FileSystem.FileSystem | Path.Path> {
 	return Effect.gen(function* () {
 		const read = yield* readCatalogSource(opts.file, opts.catalog);
@@ -556,7 +567,9 @@ export function runUpgrade(opts: {
 			// not only on the peer-only path. A derivation FAILURE stays a
 			// silent skip (the entry simply gets no peer edit); only a WARNING is fatal.
 			const derived = entry.strategy
-				? yield* derivePeerRange(entry.currentRange, entry.strategy).pipe(Effect.orElseSucceed(() => null))
+				? yield* derivePeerRange(entry.currentRange, entry.strategy, entry.peer?.value).pipe(
+						Effect.orElseSucceed(() => null),
+					)
 				: null;
 			if (derived?.warning) warnings.push(`${entry.pkg}: ${derived.warning.message}`);
 			// The peer-only fallback when the range itself does not move: an existing
@@ -590,6 +603,13 @@ export function runUpgrade(opts: {
 		const pinned = new Set([...lockedEntries, ...foreign]);
 		const interopEntries = [...entries, ...lockedEntries, ...foreign].filter((e) => e.strategy === "interop");
 		const conflicts: InteropConflict[] = [];
+		// A workspace member's peers come from its own manifest: its next release
+		// is usually unpublished, so the registry would answer none for it.
+		const interopResolver = withWorkspacePeers(
+			opts.resolver,
+			workspaceMembers(interopEntries),
+			opts.manifestPeers ?? manifestPeerReader(findWorkspaceRoot(dirname(opts.file))),
+		);
 		const byCatalog = new Map<string, CatalogEntry[]>();
 		for (const e of interopEntries) {
 			const list = byCatalog.get(e.catalog) ?? [];
@@ -610,7 +630,7 @@ export function runUpgrade(opts: {
 				// member (which never has an in-range candidate) can rise too.
 				members.push({ pkg: e.pkg, ceiling: defaultPick(e, cands)?.version ?? current, candidates: versions });
 			}
-			const result = yield* runInterop(members, opts.resolver);
+			const result = yield* runInterop(members, interopResolver);
 			const moving = group.filter((e) => !pinned.has(e));
 			interopEdits.push(...buildInteropEdits(moving, result));
 			for (const e of moving) {
@@ -779,7 +799,8 @@ export function projectDecisions(items: readonly WalkItem[], full: boolean): Dec
  * `--dry-run`: the rows the projection shows, and a scope counting what the
  * display filter left out, so the summary tallies the whole catalog. Under
  * `full` the workspace rows and the locked family rows join the table as the
- * dialog shows them.
+ * dialog shows them: catalogs in config order, a family's row where its first
+ * member sits.
  *
  * @internal
  */
@@ -790,13 +811,15 @@ export function projectPreview(
 ): { decisions: Decision[]; scope: SummaryScope } {
 	const decisions: Decision[] = [];
 	const locked = new Map<string, LockedFamilyRow>();
+	// The rows in config order: a decision's index, or a locked family's key.
+	const slots: Array<number | string> = [];
 	let hiddenUpToDate = 0;
 	let hiddenWorkspace = 0;
 	for (const item of items) {
 		const { entry } = item;
 		if (item.readOnly === true) {
 			const keep = item.candidates.find((c) => c.kind === "keep");
-			if (full && keep) decisions.push({ item, chosen: keep });
+			if (full && keep) slots.push(decisions.push({ item, chosen: keep }) - 1);
 			else hiddenWorkspace++;
 			continue;
 		}
@@ -804,6 +827,7 @@ export function projectPreview(
 			const key = `${entry.catalog}\0${entry.family}`;
 			const seen = locked.get(key);
 			const newer = item.upToDate ? 0 : 1;
+			if (seen === undefined) slots.push(key);
 			locked.set(
 				key,
 				seen === undefined
@@ -814,9 +838,14 @@ export function projectPreview(
 		}
 		const projected = projectDecisions([item], full);
 		if (projected.length === 0) hiddenUpToDate++;
-		else decisions.push(...projected);
+		for (const decision of projected) slots.push(decisions.push(decision) - 1);
 	}
 	const rows = [...locked.values()];
+	const order = slots.flatMap((slot): Array<number | LockedFamilyRow> => {
+		if (typeof slot === "number") return [slot];
+		const family = locked.get(slot);
+		return full && family !== undefined ? [family] : [];
+	});
 	return {
 		decisions,
 		scope: {
@@ -827,6 +856,7 @@ export function projectPreview(
 				members: full ? 0 : rows.reduce((n, r) => n + r.members, 0),
 			},
 			locked: full ? rows : [],
+			order,
 		},
 	};
 }
@@ -1126,6 +1156,7 @@ export function resolveForWalk(
 	resolver: Resolver,
 	gate: ReleaseAgeGate,
 	report: (event: ProgressEvent) => Effect.Effect<void>,
+	manifestPeers?: ManifestPeers,
 ) {
 	return Effect.gen(function* () {
 		// Workspace rows are read-only (sync moves them), so only the entries
@@ -1153,7 +1184,12 @@ export function resolveForWalk(
 		}
 		const interopModels = new Map<string, GroupModel>();
 		if (interopByCatalog.size > 0) {
-			const fetchPeer = makePeerFetcher(resolver);
+			// A pinned workspace member's peers come from its own manifest, as in `runUpgrade`.
+			const fetchPeer = makePeerFetcher(
+				manifestPeers === undefined
+					? resolver
+					: withWorkspacePeers(resolver, workspaceMembers([...pinned]), manifestPeers),
+			);
 			const total = interopByCatalog.size;
 			yield* report({ _tag: "Phase", label: "Resolving peer dependencies", total });
 			for (const [catalog, group] of interopByCatalog) {
@@ -1436,7 +1472,7 @@ export const upgradeCommand = Command.make(
 				return yield* warnUnresolved(versions.unresolved, versions.causes);
 			}
 			const { versions, items, interopByCatalog, interopModels, pinned } = yield* withProgress((report) =>
-				resolveForWalk(entries, resolver, gate, report),
+				resolveForWalk(entries, resolver, gate, report, manifestPeerReader(findWorkspaceRoot(dirname(file)))),
 			);
 			// Show every discovered row — up-to-date rows included, as non-selectable
 			// context — so a fully up-to-date catalog is never hidden from the table.

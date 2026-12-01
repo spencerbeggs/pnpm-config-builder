@@ -127,9 +127,11 @@ function defaultCatalogOf(managed: unknown, directive: Directive | undefined, fi
  * pnpm 12's nested `overrides` and `catalog` forms in `local` and in the file
  * are desugared first, so every merge sees flat maps and the default catalog
  * as `catalogs.default`; `respellForFile` writes them back in the file's form.
- * The default catalog is laid over the file's own per package (managed wins on
- * a shared key), after `local.catalog` acts on it; named catalogs still
- * replace by name in the overlay.
+ * Every managed catalog is laid over the file's own per package (managed wins
+ * on a shared key, a file-only package is kept), as install merges them: the
+ * default catalog after `local.catalog` acts on it, a named one after
+ * `local.catalogs` does. `local.catalogs: { strategy: "rewrite" }` opts the
+ * named catalogs back into replace-by-name.
  *
  * @throws `Error` when `local` sets a nested sub-key beside its twin setting,
  * when `local` or the file sets `catalog` beside `catalogs.default`, or when
@@ -174,6 +176,19 @@ export function effectiveManaged(
 			if (Object.keys(named).length > 0) out.catalogs = named;
 			else delete out.catalogs;
 		}
+	}
+
+	// Named catalogs: the file's own packages kept under each managed catalog.
+	const rewriteNamed =
+		isLocalDirective(flatLocal?.catalogs) && (flatLocal?.catalogs as Directive | undefined)?.strategy === "rewrite";
+	if (!rewriteNamed && isMap(out.catalogs)) {
+		const next: Record<string, unknown> = {};
+		for (const [name, catalog] of Object.entries(out.catalogs)) {
+			const fileCatalog = fileCatalogs[name];
+			next[name] =
+				name !== "default" && isMap(catalog) && isMap(fileCatalog) ? { ...fileCatalog, ...catalog } : catalog;
+		}
+		out.catalogs = next;
 	}
 	return out;
 }

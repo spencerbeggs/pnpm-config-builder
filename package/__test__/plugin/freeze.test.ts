@@ -812,3 +812,63 @@ describe("freeze and authored overrides over a family member", () => {
 		}),
 	);
 });
+
+// #373: a plugin serving its own name bumps itself on every catalog rewrite.
+describe("freeze and a catalog entry naming the plugin itself", () => {
+	it.effect("fails, naming the catalog and the entry", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@acme/pnpm-plugin-acme",
+					catalogs: {
+						silk: { packages: { typescript: "^5.9.0" } },
+						rspress: { packages: { "@acme/pnpm-plugin-acme": "^1.0.0" } },
+					},
+				}),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toBe(
+				'catalogs: "@acme/pnpm-plugin-acme" in catalog "rspress" is the plugin itself; a plugin must never serve its own name (every catalog rewrite would bump it, a release loop with no end). Remove the entry.',
+			);
+		}),
+	);
+
+	it.effect("fails whatever the entry's source, peer or exact twin", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@acme/cfg",
+					catalogs: {
+						kit: {
+							exact: true,
+							packages: {
+								"@acme/cfg": { dependency: "^1.0.0", peer: "^1.0.0", source: "workspace" },
+							},
+						},
+					},
+					sync: { catalog: "kit", members: { scope: "@acme/*" } },
+				}),
+			);
+			expect(error.message).toContain('"@acme/cfg" in catalog "kit" is the plugin itself');
+		}),
+	);
+
+	it.effect("fails for the default catalog written as `catalog`", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({ name: "@acme/cfg", catalogs: {}, catalog: { "@acme/cfg": "^1.0.0" } } as never),
+			);
+			expect(error.message).toContain('"@acme/cfg" in catalog "default" is the plugin itself');
+		}),
+	);
+
+	it.effect("control: a different name in the same scope passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze({
+				name: "@acme/cfg",
+				catalogs: { kit: { packages: { "@acme/cfg-helpers": "^1.0.0" } } },
+			});
+			expect(catalogsOf(base).kit).toEqual({ "@acme/cfg-helpers": "^1.0.0" });
+		}),
+	);
+});

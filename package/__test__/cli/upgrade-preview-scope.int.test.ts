@@ -64,3 +64,58 @@ describe("runUpgradePreview counts every evaluated entry", () => {
 		}),
 	);
 });
+
+// #372: `kit` holds only a locked family and is declared first; `tools` puts
+// its family between two plain entries.
+const TWO_CATALOGS = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  kit: {
+   packages: { effect: "4.1.7", "@effect/platform-node": "4.1.5" },
+   families: [{ name: "effect", members: ["effect", "@effect/*"] }],
+  },
+  tools: {
+   packages: {
+    typescript: "^5.9.3",
+    "@swc/core": "1.2.0",
+    "@swc/helpers": "1.2.0",
+    vitest: "^4.2.3",
+   },
+   families: [{ name: "swc", members: ["@swc/*"] }],
+  },
+ },
+});
+`;
+
+describe("runUpgradePreview --full orders rows as the dialog does", () => {
+	const lines = Effect.gen(function* () {
+		const file = writeTmpConfig(TWO_CATALOGS);
+		const doc = (yield* runUpgradePreview({ file, resolver, full: true })).doc;
+		return plainText(doc)
+			.split("\n")
+			.map((line) => line.trim());
+	}).pipe(provideNodeFs);
+	const at = (rows: readonly string[], start: string) => rows.findIndex((row) => row.startsWith(start));
+
+	it.effect("a family-only catalog keeps its place in config order", () =>
+		Effect.gen(function* () {
+			const rows = yield* lines;
+			const kit = at(rows, "── catalog: kit ──");
+			expect(kit).toBeGreaterThanOrEqual(0);
+			expect(rows[kit + 1]).toMatch(/^▸ family: effect/);
+			expect(at(rows, "── catalog: tools ──")).toBe(kit + 2);
+			// Each header is printed once.
+			expect(rows.filter((row) => row.startsWith("── catalog:"))).toHaveLength(2);
+		}),
+	);
+
+	it.effect("a family row sits where the family's first member does", () =>
+		Effect.gen(function* () {
+			const rows = yield* lines;
+			const typescript = at(rows, "typescript");
+			expect(at(rows, "▸ family: swc")).toBe(typescript + 1);
+			expect(at(rows, "vitest")).toBe(typescript + 2);
+		}),
+	);
+});

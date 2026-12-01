@@ -61,6 +61,15 @@ catalogs: {
   its operator.
 - `peer` is served under `catalog:<name>:peers`. `{ value, strategy }` is
   re-derived on every move; a bare string is hand-set and never touched.
+  The derived peer takes `dependency`'s operator; beside an exact
+  `dependency` (every locked family member) it keeps the operator `value`
+  already carries, so write the floor as a range (`~4.1.0`, `^0.74.0`). A
+  bare floor version (`4.1.0`) under `lock-minor` is drift, and the next run
+  that moves the entry rewrites it to `~4.1.0` (`^` on 0.x).
+- An `interop` member with `source: "workspace"` constrains its group
+  through the `peerDependencies` in its own `package.json`, not the
+  registry's. Only peers written as semver ranges count; `catalog:` and
+  `workspace:` peers are ignored.
 - `source: "workspace"` marks a package of this monorepo. `sync` moves it,
   reading the next release version from manifests plus pending changesets.
   `"npm"` (the default) is `upgrade`'s.
@@ -116,7 +125,8 @@ catalogs: {
   consumer's own `catalog:<name>` dependency. Nothing is pinned graph-wide.
   An authored `overrides` selector wins over a generated one.
 - `upgrade --yes` and `--check` skip members; `--check` lists a newer member
-  as informational and still exits 0. `upgrade --yes --family <name>`
+  as informational and still exits 0. A member's peer is skipped with it: a
+  family's peers re-derive only on a `--family` run. `upgrade --yes --family <name>`
   (repeatable) moves each member to its newest version in its breaking line
   (the major, or the minor on 0.x). That moves versions, so it is the user's
   to run. A 0.0.x member never moves under `--family` (`^0.0.3` admits only
@@ -130,8 +140,10 @@ catalogs: {
 The plugin package must never appear in any catalog it serves. Every
 catalog rewrite bumps the plugin; a catalogued plugin would then move its
 own catalog, write another changeset and bump again, a release loop that
-never ends. Membership already excludes the plugin; do not add it back.
-Leave a comment at the catalog saying the omission is deliberate.
+never ends. The build enforces it: an entry under the plugin's own `name`
+in any catalog's `packages`, whatever its `source`, fails with
+`catalogs: "<name>" in catalog "<catalog>" is the plugin itself`. Remove the
+entry, and leave a comment at the catalog saying the omission is deliberate.
 
 ## Bundle every import; declare none
 
@@ -160,8 +172,12 @@ Read-only forms are fine: `pnpm:preview`, `upgrade --check`,
 sub-keys, or `catalogs.default`; neither: `catalogs.default`), never both.
 Nested `overrides` in the file stays nested. The default catalog merges per
 package with the file's own entries: the managed value wins on a shared key,
-and entries only the file holds stay. Named catalogs still replace by name on
-export, while an install keeps the consumer's entries; that gap is open.
+and entries only the file holds stay. Named catalogs merge the same way, as
+an install does; `local: { catalogs: { strategy: "rewrite" } }` makes each
+managed named catalog replace the file's by name instead. `export` never
+deletes a catalog only the file holds, and a package the plugin stops
+serving inside a catalog it still serves stays in the file until it is
+removed by hand or by a `rewrite`.
 
 For fields whose runtime strategy is a union (`publicHoistPattern`,
 `hoistPattern`, `minimumReleaseAgeExclude`, `trustPolicyExclude`,

@@ -11,6 +11,7 @@ import {
 import { nodeSyncOps } from "@effected/workspaces/node-sync";
 import { Effect, Layer, Result } from "effect";
 import { parseVersion } from "../semver-util.js";
+import type { ManifestPeers } from "./interop.js";
 import { RegistryResolver, ResolveError } from "./resolve.js";
 
 /** The RegistryResolver service shape, shared by the registry and workspace implementations. */
@@ -95,6 +96,23 @@ export function readManifests(rootDir: string): Map<string, Manifest> {
 		});
 	}
 	return out;
+}
+
+/**
+ * A reader of workspace packages' own `peerDependencies` under `rootDir`, for
+ * interop reconciliation. The manifests are read on the first call, so a run
+ * with no workspace interop entry reads nothing, and no pending changeset is
+ * read at all: `upgrade` stays clear of them.
+ *
+ * @internal
+ */
+export function manifestPeerReader(rootDir: string): ManifestPeers {
+	let manifests: Map<string, Manifest> | undefined;
+	return (pkg) => {
+		manifests ??= readManifests(rootDir);
+		const manifest = manifests.get(pkg);
+		return manifest === undefined ? undefined : (manifest.peerDependencies ?? {});
+	};
 }
 
 /**

@@ -43,7 +43,9 @@ export function planEntry(
 
 		const withPeer = (version: string): Effect.Effect<string | undefined, PeerRangeError> =>
 			entry.strategy && entry.strategy !== "interop"
-				? derivePeerRange(`${entry.operator}${version}`, entry.strategy).pipe(Effect.map((d) => d.range))
+				? derivePeerRange(`${entry.operator}${version}`, entry.strategy, entry.peer?.value).pipe(
+						Effect.map((d) => d.range),
+					)
 				: Effect.succeed(undefined);
 
 		const candidate = (kind: Candidate["kind"], sv: SemVer): Effect.Effect<Candidate, PeerRangeError> =>

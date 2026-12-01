@@ -33,6 +33,12 @@ export interface SummaryScope {
 		readonly members: number;
 	};
 	readonly locked: readonly LockedFamilyRow[];
+	/**
+	 * The table's rows in config order: an index into the summary's decisions,
+	 * or a locked family row, which sits where the family's first member does,
+	 * as in the dialog. Absent, the decisions print in their own order.
+	 */
+	readonly order?: ReadonlyArray<number | LockedFamilyRow>;
 }
 
 const HIDDEN = " (hidden; --full shows them)";
@@ -59,31 +65,36 @@ export function summaryDoc(
 	let workspace = 0;
 	const hidden = scope?.hidden ?? { upToDate: 0, workspace: 0, families: 0, members: 0 };
 	const lockedRows = [...(scope?.locked ?? [])];
-	const shown = new Set<string>();
-	const lockedFor = (catalog: string): void => {
-		if (shown.has(catalog)) return;
-		shown.add(catalog);
-		for (const f of lockedRows.filter((r) => r.catalog === catalog)) {
-			lines.push(
-				row(" ", 0, [
-					tone(`▸ family: ${f.family}`, "plain"),
-					tone(`  (${familyDetail(f.members, f.newer)})`, "unchanged"),
-				]),
-			);
-		}
-	};
+	// Rows in config order, a family row where its first member sits. With no
+	// order given, the decisions come first and each family row closes its catalog.
+	const slots: ReadonlyArray<number | LockedFamilyRow> = scope?.order ?? [...decisions.keys(), ...lockedRows];
 
 	// The same geometry as the interactive table, so the summary mirrors it.
 	const { pkgWidth, maxCells, blankCell, cellText } = tableLayout(decisions.map((d) => d.item));
 
 	let lastCatalog: string | null = null;
-	for (const { item, chosen } of decisions) {
-		const { entry } = item;
-		if (entry.catalog !== lastCatalog) {
-			if (lastCatalog !== null) lockedFor(lastCatalog);
-			lastCatalog = entry.catalog;
-			lines.push(row(" ", 0, [tone(`── catalog: ${entry.catalog} ──`, "unchanged")]));
+	const header = (catalog: string): void => {
+		if (catalog === lastCatalog) return;
+		lastCatalog = catalog;
+		lines.push(row(" ", 0, [tone(`── catalog: ${catalog} ──`, "unchanged")]));
+	};
+	for (const slot of slots) {
+		if (typeof slot !== "number") {
+			// A catalog whose only rows are a locked family still gets its header.
+			header(slot.catalog);
+			lines.push(
+				row(" ", 0, [
+					tone(`▸ family: ${slot.family}`, "plain"),
+					tone(`  (${familyDetail(slot.members, slot.newer)})`, "unchanged"),
+				]),
+			);
+			continue;
 		}
+		const decision = decisions[slot];
+		if (decision === undefined) continue;
+		const { item, chosen } = decision;
+		const { entry } = item;
+		header(entry.catalog);
 		if (item.readOnly === true) {
 			// Context only, as in the dialog: its current version, never a candidate.
 			workspace++;
@@ -116,13 +127,6 @@ export function summaryDoc(
 		} else {
 			upToDate++;
 		}
-	}
-	if (lastCatalog !== null) lockedFor(lastCatalog);
-	// A catalog whose only rows are a locked family still gets its header.
-	for (const catalog of new Set(lockedRows.map((r) => r.catalog))) {
-		if (shown.has(catalog)) continue;
-		lines.push(row(" ", 0, [tone(`── catalog: ${catalog} ──`, "unchanged")]));
-		lockedFor(catalog);
 	}
 	// Every evaluated entry is counted, whatever the display filter hid.
 	const tally = [

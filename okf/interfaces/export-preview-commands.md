@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T20:23:27Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
@@ -19,7 +19,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: 158272187b4399aa
+    body: 8f175e612ad0a5cd
 ---
 
 # export and preview commands
@@ -116,8 +116,17 @@ the file holds are kept. Preview and the sync export gate read either spelling,
 and a second-form conflict surfaces as `PreviewError`, `LocalGateError` or
 `ExportError`.
 
-Open gap: named catalogs still replace by name on export, while install keeps
-the consumer's entries. This is pre-existing and not fixed here.
+## Named catalogs
+
+Every managed named catalog merges per package with the file's catalog of
+the same name, as the default catalog does and as install does: the managed
+value wins on a shared key, and a package only the file holds is kept.
+`local.catalogs: { strategy: "rewrite" }` opts the named catalogs out: each
+managed catalog then replaces the file's by name. A catalog only the file
+holds, including one the plugin has stopped serving, is never deleted by
+`export`. A package the plugin stops serving inside a catalog it still
+serves likewise stays in the file until it is removed by hand or by a
+`rewrite`. `preview` shows the same result.[^effective-ts]
 
 ## `export [path] --dry-run [--full]`
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { effectiveManaged, vanillaManaged } from "../../src/cli/effective.js";
 import { respellForFile } from "../../src/cli/respell.js";
+import { overlayWorkspace } from "../../src/cli/workspace-overlay.js";
 import type { Manifest } from "../../src/runtime/types.js";
 
 const manifestWith = (byRepo?: Record<string, string[]>): Manifest => ({
@@ -258,6 +259,42 @@ describe("local.catalog directives on the default catalog", () => {
 					/local: catalog and catalogs\.default/,
 				);
 			}
+		});
+	});
+});
+
+// #370: export merges a named catalog per package, as install does.
+describe("effectiveManaged named catalogs", () => {
+	const managed = { catalogs: { tools: { typescript: "^5.9.0" }, fresh: { a: "^1" } } };
+	const file = { catalogs: { tools: { typescript: "^5.0.0", lodash: "^4" }, mine: { b: "^2" } } };
+
+	it("keeps a file-only package in a managed named catalog, the managed value winning on a shared key", () => {
+		const out = effectiveManaged(managed, undefined, file, {}, undefined);
+		expect(out.catalogs).toEqual({ tools: { typescript: "^5.9.0", lodash: "^4" }, fresh: { a: "^1" } });
+	});
+
+	it("leaves a catalog only the file holds to the overlay", () => {
+		const out = effectiveManaged(managed, undefined, file, {}, undefined);
+		expect("mine" in (out.catalogs as Record<string, unknown>)).toBe(false);
+	});
+
+	it("local.catalogs rewrite replaces named catalogs by name", () => {
+		const out = effectiveManaged(managed, { catalogs: { strategy: "rewrite" } }, file, {}, undefined);
+		expect(out.catalogs).toEqual({ tools: { typescript: "^5.9.0" }, fresh: { a: "^1" } });
+	});
+
+	it("merges under a catalog a local union adds to", () => {
+		const local = { catalogs: { strategy: "union", value: { mine: { c: "^3" } } } };
+		const out = effectiveManaged(managed, local, file, {}, undefined);
+		expect((out.catalogs as Record<string, unknown>).mine).toEqual({ b: "^2", c: "^3" });
+	});
+
+	it("through the overlay, keeps the file's own catalogs and file-only packages", () => {
+		const out = overlayWorkspace(effectiveManaged(managed, undefined, file, {}, undefined), file);
+		expect(out.catalogs).toEqual({
+			tools: { typescript: "^5.9.0", lodash: "^4" },
+			mine: { b: "^2" },
+			fresh: { a: "^1" },
 		});
 	});
 });

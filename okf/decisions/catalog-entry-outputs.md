@@ -8,7 +8,7 @@ tags:
   - deps
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: catalogs
     resource: ../../package/src/catalogs.ts
@@ -22,7 +22,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: dbeb4489a789328b
+    body: 3173b65077ef85bd
   verified:
     by: human:spencer
     at: 2026-11-30T23:59:11Z
@@ -60,7 +60,11 @@ peer, or an object naming what it writes:[^catalogs]
   touches it. `{ value, strategy }` is a peer `upgrade` and `sync` re-derive
   from `dependency` by `strategy` (`lock`, `lock-minor`, `interop`) on every
   move. `value` is required: there is no value-less derive form, so an author
-  writes the initial peer.
+  writes the initial peer. The derived peer takes `dependency`'s operator;
+  beside an exact `dependency` it keeps the operator `value` already carries
+  (`4.1.7` beside `~4.1.0` stays `~4.1.0`), and a `lock-minor` peer is never
+  a bare floor version (see
+  [lock pins the version verbatim](lock-pins-version-verbatim.md)).
 - **`source`** is `"npm"` (the default) or `"workspace"`. It sits on the
   entry, not on each value, because the dependency and the peer name the same
   package. Which command moves the entry follows from it; see

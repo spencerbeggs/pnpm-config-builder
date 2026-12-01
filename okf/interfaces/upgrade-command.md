@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T00:27:45Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: 68af0012dfe95b3a
+    body: fa411e9d6638ec63
 ---
 
 # upgrade command
@@ -57,7 +57,10 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
 - `--full` — includes up-to-date packages, workspace rows (dimmed,
   `(workspace; sync moves it)`) and locked family rows (`▸ family: <name>
   (N members, locked, K newer)`) in the non-interactive projection printed
-  by `--preview` and by the non-TTY fallback (`projectPreview`). It has no
+  by `--preview` and by the non-TTY fallback (`projectPreview`). Rows print
+  in config order, as in the interactive table: a catalog whose only rows
+  are a locked family keeps its place, and a family's row sits where the
+  family's first member does (`SummaryScope.order`). It has no
   effect on the interactive table, which always shows every discovered row.
   Without `--full` those rows stay hidden, but the summary tally counts every
   evaluated entry and marks the hidden counts `(hidden; --full shows them)`,
@@ -70,7 +73,9 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
   breaking line: the major from 1.0, the minor for 0.x, never a prerelease
   from a stable pin. A 0.0.x member never moves under `--family`, because
   `^0.0.3` admits only `0.0.3`; move it interactively. Without it, `--yes` and `--check` skip every family
-  member. A name no family carries is a usage error (exit `64`) listing the
+  member, its peer included: a family's peers re-derive only on a `--family`
+  run, so a member's peer that drifted from its strategy is resynced there
+  and nowhere else. A name no family carries is a usage error (exit `64`) listing the
   declared names; so is any `--family` when a catalog's `families`, or a
   family's `members` or `exclude`, is not a literal list ("could not read
   families statically"). See
@@ -96,7 +101,11 @@ it`), and the cursor skips it. `upgrade` reads no pending changesets. A
 locked family member is moved only under `--family`; in the table a family
 is one group row, opened with space (or right) and closed with left, whose
 members are selectable only while it is open. Closing a group resets its
-members to keep. See
+members to keep. A workspace entry marked `interop` still constrains its
+group: its `peerDependencies` are read from its own `package.json` in the
+workspace holding the config file, not the registry, and only peers written
+as semver ranges count (see
+[interop group reconcile](../decisions/interop-group-reconcile.md)). See
 [sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).[^upgrade-ts]
 
 ## Interactive default and non-interactive fallback

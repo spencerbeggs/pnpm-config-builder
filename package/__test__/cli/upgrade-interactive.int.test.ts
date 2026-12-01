@@ -202,7 +202,8 @@ export const plugin = PnpmConfigPlugin({
 });
 
 describe("interactive apply (rejected edits)", () => {
-	// left-pad's exact-pinned lock-minor peer derives to "3.4.0", never published.
+	// left-pad's dependency names a line that was never published (only 3.4.1
+	// exists), so its drifted lock-minor peer resyncs to "~3.5.0", unsatisfiable.
 	// typescript's bump is perfectly good. Interactively the bad edit is DROPPED and
 	// REPORTED — it must not block the good one (unlike --yes, which fails hard).
 	const SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
@@ -210,7 +211,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
+  "left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -239,25 +240,24 @@ export const plugin = PnpmConfigPlugin({
 
 			const out = readFileSync(file, "utf8");
 			expect(out).toContain('typescript: "^5.9.3"'); // the good bump still landed
-			expect(out).toContain('peer: { value: "3.4.1"'); // the unsatisfiable "3.4.0" was NOT written
+			expect(out).toContain('peer: { value: "~3.4.0"'); // the unsatisfiable "~3.5.0" was NOT written
 			expect(summary).toContain("Rejected");
-			expect(summary).toContain("no published version of left-pad satisfies 3.4.0");
+			expect(summary).toContain("no published version of left-pad satisfies ~3.5.0");
 		}).pipe(provideNodeFs),
 	);
 });
 
 describe("interactive apply (atomic per-package rejection)", () => {
-	// left-pad is exact-pinned with no in-range candidate distinct from "keep", so
-	// planEntry offers only a "latest" bump to 3.4.2 — accepting it produces BOTH a
-	// range edit (3.4.1 -> 3.4.2, satisfiable) and a recomputed lock-minor peer edit
-	// (floors to 3.4.0, never published, unsatisfiable). The two edits share one
-	// package and must be accepted or rejected together.
+	// left-pad's drifted peer resyncs to a floor nothing published satisfies; the
+	// two packages beside it are fine. A package is written whole or not at all:
+	// the atomic range-and-peer pair itself is pinned in validate.test.ts, since a
+	// derived floor is now a range the new version always satisfies.
 	const PAIR_SOURCE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
+  "left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } },
   vitest: { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock-minor" } },
  } } },
 });
@@ -290,22 +290,17 @@ export const plugin = PnpmConfigPlugin({
 			return { source, accepted, rejected };
 		});
 
-	it.effect("drops a satisfiable range edit alongside its paired unsatisfiable peer edit — writes NEITHER", () =>
+	it.effect("rejects left-pad's unsatisfiable peer edit and writes nothing for it", () =>
 		Effect.gen(function* () {
 			const file = writeTmpConfig(PAIR_SOURCE);
 			const { source, accepted, rejected } = yield* planAndValidate(file);
 
-			// Both of left-pad's edits are rejected, none accepted for it.
 			expect(accepted.some((e) => e.pkg === "left-pad")).toBe(false);
-			const leftPadRejected = rejected.filter((r) => r.pkg === "left-pad");
-			expect(leftPadRejected).toHaveLength(2);
-			expect(leftPadRejected.map((r) => r.kind).sort()).toEqual(["peer", "range"]);
+			expect(rejected.filter((r) => r.pkg === "left-pad").map((r) => [r.kind, r.value])).toEqual([["peer", "~3.5.0"]]);
 
 			yield* applyInteropAndDecisions(file, source, accepted, []);
 			const out = readFileSync(file, "utf8");
-			// left-pad's range AND peer are byte-identical to the source — a half-written
-			// package (new range, stale peer) is exactly the bug this test guards against.
-			expect(out).toContain('"left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } }');
+			expect(out).toContain('"left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } }');
 		}).pipe(provideNodeFs),
 	);
 
@@ -319,7 +314,7 @@ export const plugin = PnpmConfigPlugin({
 			expect(out).toContain('typescript: "^5.9.3"'); // simple package: fully applied
 			expect(out).toContain('dependency: "^4.2.3"'); // vitest: range + peer both applied
 			expect(out).toContain('peer: { value: "^4.2.0"');
-			expect(out).toContain('"left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } }'); // untouched
+			expect(out).toContain('"left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } }'); // untouched
 		}).pipe(provideNodeFs),
 	);
 });

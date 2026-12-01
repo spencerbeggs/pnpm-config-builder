@@ -35,7 +35,7 @@ export function buildWalkItems(
 			const driftPeer = yield* detectPeerDrift(entry);
 			let peerWarning: PeerWarning | null = null;
 			if (entry.strategy && entry.strategy !== "interop") {
-				peerWarning = (yield* derivePeerRange(entry.currentRange, entry.strategy)).warning;
+				peerWarning = (yield* derivePeerRange(entry.currentRange, entry.strategy, entry.peer?.value)).warning;
 			}
 			const upToDate = candidates.length === 1 && driftPeer === null;
 			items.push({ entry, candidates, upToDate, driftPeer, peerWarning });

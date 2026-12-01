@@ -5,12 +5,14 @@ description: The "interop" peer strategy reconciles a whole catalog group agains
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-09-09T06:03:08Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: interop
     resource: ../../package/src/cli/interop.ts
   - id: interop-live
     resource: ../../package/src/cli/interop-live.ts
+  - id: workspace-resolve
+    resource: ../../package/src/cli/workspace-resolve.ts
 tags:
   - architecture
   - performance
@@ -21,7 +23,7 @@ verified:
     at: 2026-11-25T19:21:37Z
 x-okfit-integrity:
   generated:
-    body: 575d24fd790208a2
+    body: 2cf71b7fa80c9cf4
   verified:
     by: human:spencer
     at: 2026-11-25T19:21:37Z
@@ -57,6 +59,21 @@ in-group member declares for it>`, falling back to `^<resolved version>`
 when nothing peer-depends on it.[^interop] The caret cap is deliberate:
 standard semver caret semantics stop a surprise next major (e.g.
 `effect@4`) from satisfying a peer meant for the 3.x line.
+
+**A workspace member's peers come from its own manifest.** A
+`source: "workspace"` member's next release is usually unpublished, so the
+registry has no `peerDependencies` to give for it. `withWorkspacePeers`
+(`interop.ts`) wraps the resolver so such a member's peers are read from its
+`package.json` in the workspace holding the config file
+(`manifestPeerReader`, `package/src/cli/workspace-resolve.ts`), whatever
+version the group holds it at.[^interop][^workspace-resolve] Only a peer
+written as a semver range counts: a `catalog:` or `workspace:` peer follows
+the catalog or the workspace, so it is dropped rather than read as a range
+nothing satisfies. A name that is not a workspace package falls back to the
+registry, and no pending changeset is read. `runUpgrade` (and so `sync`) and
+the interactive table's group model both read peers this way, so a workspace
+member's peer on an in-group npm entry sets that entry's floor and is a
+conflict when the entry's pick does not satisfy it.
 
 **The two paths diverge on when and how conflicts surface.** The
 `--yes`/CI path runs `runInterop` (`interop.ts:227-282`) once and reports
@@ -130,3 +147,4 @@ reconcile.[^interop]
 
 [^interop]: interop
 [^interop-live]: interop-live
+[^workspace-resolve]: workspace-resolve

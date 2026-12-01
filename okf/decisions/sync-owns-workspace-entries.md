@@ -9,7 +9,7 @@ tags:
   - dx
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:44Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: sync-config
     resource: ../../package/src/cli/sync/config.ts
@@ -29,7 +29,7 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: f4890db4af2926de
+    body: 327e4ebcfc52a553
   verified:
     by: human:spencer
     at: 2026-11-30T23:59:14Z
@@ -66,7 +66,9 @@ failure the owner wanted ruled out.[^owner]
   moving an npm entry.[^sync-command]
 - **An entry of the other source still joins its interop group**, pinned at
   its current version with no edits, so in-group peers reconcile against it
-  and a pick it cannot satisfy shows as a conflict.
+  and a pick it cannot satisfy shows as a conflict. A workspace member's
+  own peers are read from its `package.json`, not the registry (see
+  [interop group reconcile](interop-group-reconcile.md)).
 - **`sync.catalogs` lists pairs.** A non-empty array of `{ catalog, members
   }`, each pair with its own membership. The one-pair `sync.catalog` +
   `sync.members` form stays as shorthand, as the issue asked; setting both

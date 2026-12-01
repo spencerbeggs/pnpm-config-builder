@@ -192,6 +192,22 @@ function orphanedWorkspaceEntry(catalogs: Record<string, CatalogDeclaration>, sy
 	return undefined;
 }
 
+/**
+ * The first catalog entry naming the plugin itself, as a message naming the
+ * catalog and the entry, or `undefined` when no catalog holds it. Checking the
+ * declarations covers every served catalog: a `:peers` or `:exact` twin holds
+ * only names its declaration holds. The entry's `source` does not matter.
+ */
+function selfCataloguedEntry(catalogs: Record<string, CatalogDeclaration>, name: string): string | undefined {
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (!Predicate.isObject(decl) || !Predicate.isObject(decl.packages)) continue;
+		if (!Object.hasOwn(decl.packages, name)) continue;
+		return `catalogs: "${name}" in catalog "${catalog}" is the plugin itself; a plugin must never serve its own name (every catalog rewrite would bump it, a release loop with no end). Remove the entry.`;
+	}
+	return undefined;
+}
+
 function normalizeField(input: unknown): FieldDecl {
 	if (isWrappedField(input)) {
 		const o = input as { value: unknown; enforcement?: Enforcement; excludeByRepo?: unknown };
@@ -276,6 +292,8 @@ export function freeze(
 				new ConfigError({ message: "Config `name` is required and must be a non-empty string" }),
 			);
 		}
+		const self = selfCataloguedEntry(config.catalogs, config.name);
+		if (self !== undefined) return yield* Effect.fail(new ConfigError({ message: self }));
 		const declared = config as unknown as Record<string, unknown>;
 		for (const [field, why] of Object.entries(REMOVED_SETTINGS)) {
 			if (Object.hasOwn(declared, field) && declared[field] !== undefined) {

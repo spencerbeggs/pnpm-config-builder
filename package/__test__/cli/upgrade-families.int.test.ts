@@ -374,3 +374,74 @@ export const plugin = PnpmConfigPlugin({
 		}),
 	);
 });
+
+// #375 and #374: a family member is exact, so its lock-minor peer has no
+// operator to inherit from the dependency. It keeps its own, and the floor is
+// validated as a range even when the floor version itself was never published.
+describe("lock-minor peers on exact family members", () => {
+	const peerConfig = (chatPeer: string, tsgoPeer: string) => `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: { dependency: "4.1.7", peer: { value: "~4.1.0", strategy: "lock-minor" } },
+    "@effect/chat-discord": { dependency: "4.1.7", peer: { value: "${chatPeer}", strategy: "lock-minor" } },
+    "@effect/tsgo": { dependency: "0.74.1", peer: { value: "${tsgoPeer}", strategy: "lock-minor" } },
+   },
+   families: [
+    { name: "effect", members: ["effect", "@effect/chat-*"] },
+    { name: "tsgo", members: ["@effect/tsgo"] },
+   ],
+  },
+ },
+});
+`;
+	const peerResolver = makeStubResolver({
+		versions: {
+			effect: ["4.1.0", "4.1.7"],
+			// First published at 4.1.5: the floor version 4.1.0 does not exist.
+			"@effect/chat-discord": ["0.0.0", "4.1.5", "4.1.6", "4.1.7"],
+			"@effect/tsgo": ["0.74.0", "0.74.1"],
+		},
+	});
+	const unlock = { resolver: peerResolver, workspaceResolver, families: ["effect", "tsgo"] };
+
+	it.effect("an in-sync family stays untouched: the peers keep their operators", () =>
+		Effect.gen(function* () {
+			const source = peerConfig("~4.1.0", "^0.74.0");
+			const file = writeTmpConfig(source);
+			const out = yield* runUpgrade({ file, ...unlock });
+			expect(out.changed).toEqual([]);
+			expect(readFileSync(file, "utf8")).toBe(source);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("a peer already stripped to the bare floor is repaired to a range", () =>
+		Effect.gen(function* () {
+			const file = writeTmpConfig(peerConfig("4.1.0", "0.74.0"));
+			const out = yield* runUpgrade({ file, ...unlock });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('"@effect/chat-discord": { dependency: "4.1.7", peer: { value: "~4.1.0"');
+			expect(written).toContain('"@effect/tsgo": { dependency: "0.74.1", peer: { value: "^0.74.0"');
+			expect(out.changed.map((r) => r.pkg)).toEqual(["@effect/chat-discord", "@effect/tsgo"]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("moving the family carries each peer's operator to the new floor", () =>
+		Effect.gen(function* () {
+			const moving = makeStubResolver({
+				versions: {
+					effect: ["4.1.7", "4.2.3"],
+					"@effect/chat-discord": ["4.1.7", "4.2.3"],
+					"@effect/tsgo": ["0.74.1"],
+				},
+			});
+			const file = writeTmpConfig(peerConfig("~4.1.0", "^0.74.0"));
+			yield* runUpgrade({ file, resolver: moving, workspaceResolver, families: ["effect"] });
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('effect: { dependency: "4.2.3", peer: { value: "~4.2.0"');
+			expect(written).toContain('"@effect/chat-discord": { dependency: "4.2.3", peer: { value: "~4.2.0"');
+		}).pipe(provideNodeFs),
+	);
+});
