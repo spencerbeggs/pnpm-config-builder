@@ -54,11 +54,8 @@ jobs:
             @savvy-web/pnpm-plugin-silk
             @effected/pnpm-plugin-effected
             @vitest-agent/pnpm-plugin-vitest-agent
+            @okfit/pnpm-plugin-okfit
           dependencies: |
-            @effected/*
-            @okfit/*
-            @savvy-web/*
-            @vitest-agent/*
             ink
             ink-tab
             ink-testing-library

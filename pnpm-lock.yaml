@@ -8,6 +8,9 @@ importers:
       '@effected/pnpm-plugin-effected':
         specifier: 0.28.0
         version: 0.28.0
+      '@okfit/pnpm-plugin-okfit':
+        specifier: 0.1.0
+        version: 0.1.0
       '@savvy-web/pnpm-plugin-silk':
         specifier: 0.57.0
         version: 0.57.0
@@ -23,6 +26,9 @@ packages:
 
   '@effected/pnpm-plugin-effected@0.28.0':
     resolution: {integrity: sha512-5X0WtT3Ciw1Dh73NTI0w19wHiFYp9j8Cg3Rc9p8JR4Ne3N+6DOb9JxKykJRErMGC4terPkRD6IrdRHonhrg3eQ==}
+
+  '@okfit/pnpm-plugin-okfit@0.1.0':
+    resolution: {integrity: sha512-fqdqadb4VQNJfbB0DLZRiS3KlXPQh9v5hLbRCZGLnouHQtyx4N9UP7XhVsedHaWiD8CWAm7waCOCEyHRG2FkgA==}
 
   '@pnpm/exe.android-arm64@12.25.1':
     resolution: {integrity: sha512-QHXIyWMsuntq05xq9twYS6upQZS2TYeJIfmBWDFw1Xyi8XQxiaD06DSTWwZYjR38GwOP/dveeMC2jk2Y68IAAg==}
@@ -126,6 +132,8 @@ packages:
 snapshots:
 
   '@effected/pnpm-plugin-effected@0.28.0': {}
+
+  '@okfit/pnpm-plugin-okfit@0.1.0': {}
 
   '@pnpm/exe.android-arm64@12.25.1':
     optional: true
@@ -283,6 +291,14 @@ catalogs:
     effect:
       specifier: 4.1.7
       version: 4.1.7
+  okfit:
+    '@okfit/plugin':
+      specifier: ^0.6.3
+      version: 0.6.3
+  silk:
+    '@savvy-web/silk':
+      specifier: ^5.1.13
+      version: 5.1.13
   vitest-agent:
     '@vitest-agent/plugin':
       specifier: ^6.3.2
@@ -323,7 +339,7 @@ overrides:
   '@effected/*>effect': 4.1.7
   tsdown>rolldown-plugin-dts: ^0.29.0
 
-pnpmfileChecksum: sha256-0G94FHMnjNmvuXotI04ujUD3QYZbLNgmtp+NN/l87pY=
+pnpmfileChecksum: sha256-mf6wbhhMXfXs3srfFKnx0Rc1XqoaI4lJQOmz686w52g=
 
 importers:
 
@@ -333,10 +349,10 @@ importers:
         specifier: catalog:effected
         version: 0.7.1(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.1.7)(tsx@4.23.15)(typescript@7.1.0-beta)
       '@okfit/plugin':
-        specifier: ^0.6.3
+        specifier: catalog:okfit
         version: 0.6.3(@effected/memfs@0.30.1(effect@4.1.7))(@types/react@19.3.3)(redis@6.4.0)
       '@savvy-web/silk':
-        specifier: ^5.1.13
+        specifier: catalog:silk
         version: 5.1.13(@changesets/cli@3.1.0)(@commitlint/cli@21.3.0(conventional-commits-parser@7.1.4)(typescript@7.1.0-beta))(@commitlint/config-conventional@21.3.0)(@types/bun@1.4.5)(@types/node@26.6.11)(@types/react@19.3.3)(@vitest/coverage-istanbul@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/expect@5.1.2)(husky@9.1.7)(lint-staged@17.6.3)(markdownlint-cli2-formatter-codequality@0.0.8(markdownlint-cli2@0.24.2(supports-color@8.1.1)))(markdownlint-cli2@0.24.2(supports-color@8.1.1))(react@19.3.1)(redis@6.4.0)(tsx@4.23.15)(turbo@2.11.13)(typescript@7.1.0-beta)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@5.1.2)
       '@vitest-agent/plugin':
         specifier: catalog:vitest-agent
