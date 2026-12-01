@@ -112,3 +112,9 @@ A `catalog` gets divergence warnings, `upgrade` discovery and a `sync` pair nami
 `sync.catalogs` lists one `{ catalog, members }` pair per catalog, each with its own membership gate, so one plugin can sync a catalog per adapter. A package matching two pairs' scopes fails membership. One run writes one running-list changeset, grouping its moves under one heading per catalog, and one commit message, whose headline says `catalogs` when there is more than one. `sync --local` skips every synced catalog and its `:peers` and `:exact` twins by default.
 
 `sync --check` reports `versions`, `membership` and `ripples` once per pair, and `sync --local` reports `membership` once per pair. Each of those JSON sections gains a `catalog` key, also with a single pair; the key is additive, and a consumer that ignores it keeps working. With more than one pair, a text heading ends `(catalog <name>)`.
+
+### Clearer `upgrade` and `sync` summaries
+
+* `upgrade --dry-run` and `--preview` count every evaluated entry, whatever the display filter, and label the rows they hide: `4 up to date (hidden; --full shows them)`. Without `--full` the tally used to read `0 up to date`.
+* Under `--full`, workspace entries print as dimmed `(workspace; sync moves it)` rows and locked families as their group row, in the wording the interactive table uses. JSON output is unchanged.
+* `sync --check` over several catalogs prints its remedy line once, after every catalog, with a blank line between each catalog's block. A single-pair report reads as before.
