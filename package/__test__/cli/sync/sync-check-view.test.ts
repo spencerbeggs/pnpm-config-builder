@@ -29,6 +29,12 @@ describe("syncCheckView remedy", () => {
 		expect(text).toContain("(catalog vitepress)");
 	});
 
+	it("separates each catalog's block from the next with a blank line", () => {
+		const text = plainText(syncCheckView(report(["rspress", "vitepress"])));
+		expect(text).toContain("rspress.pkg  ^1.0.0 -> ^1.0.1  (workspace)\n\nCatalog drift detected");
+		expect(text).toContain(`vitepress.pkg  ^1.0.0 -> ^1.0.1  (workspace)\n\n${REMEDY}`);
+	});
+
 	it("leaves a single-pair report as it was: the remedy under its findings", () => {
 		const text = plainText(syncCheckView(report(["rspress"])));
 		expect(text).toBe(

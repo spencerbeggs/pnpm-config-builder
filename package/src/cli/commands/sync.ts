@@ -789,7 +789,9 @@ export function syncCheckView(doc: SyncCheckDoc): Document {
 	});
 	if (!remedyAtEnd) return blocks;
 	const remedies = [...new Set(failing.flatMap((s) => (s.status === "findings" ? [s.remedy] : [])))];
-	return [...blocks, ...remedies.map((r) => Doc.section(undefined, [Doc.line(r)]))];
+	// One untitled section spaces the catalogs' blocks and the closing remedy
+	// apart: top-level blocks would otherwise be joined with no blank line.
+	return [Doc.section(undefined, [...blocks, ...remedies.map((r) => Doc.line(r))])];
 }
 
 /** One move as a report line: `catalog.pkg  from -> to`. */
