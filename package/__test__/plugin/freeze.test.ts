@@ -779,6 +779,24 @@ describe("freeze and authored overrides over a family member", () => {
 		}),
 	);
 
+	it.effect("a version-scoped override whose range excludes the locked version passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(
+				withOverrides({ "effect@3": "3.19.0", "@effect/platform-node@4.0.0-rc.118": "4.0.0-rc.118" }),
+			);
+			expect(base.overrides).toMatchObject({ "effect@3": "3.19.0" });
+		}),
+	);
+
+	it.effect("a version-scoped override whose range includes the locked version still fails", () =>
+		Effect.gen(function* () {
+			for (const key of ["effect@4", "effect@^4.1.0"]) {
+				const error = yield* Effect.flip(freeze(withOverrides({ [key]: "4.1.6" })));
+				expect(error._tag).toBe("ConfigError");
+			}
+		}),
+	);
+
 	it.effect("a global override equal to the member's exact version passes", () =>
 		Effect.gen(function* () {
 			const { base } = yield* freeze(withOverrides({ effect: "4.1.7" }));

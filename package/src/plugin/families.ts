@@ -1,6 +1,6 @@
 import { GlobPattern } from "@effected/glob";
 import { OverrideKey } from "@effected/pnpm";
-import { VersionSpecifier } from "@effected/semver";
+import { Range, SemVer, VersionSpecifier } from "@effected/semver";
 import { Option, Result } from "effect";
 import type { CatalogDeclaration, CatalogFamily } from "../catalogs.js";
 import { dependencyOf, sourceOf } from "../catalogs.js";
@@ -200,6 +200,14 @@ export function mergeOverrides(
 	return { ...Object.fromEntries(kept), ...authored };
 }
 
+/** Whether a selector's range admits the version; a range or version that does not parse is assumed to. */
+function reaches(range: string, version: string): boolean {
+	const parsedRange = Range.parseResult(range);
+	const parsedVersion = SemVer.parseResult(version);
+	if (Result.isFailure(parsedRange) || Result.isFailure(parsedVersion)) return true;
+	return Range.satisfies(parsedVersion.success, parsedRange.success);
+}
+
 /**
  * The first authored `overrides` entry that contradicts a family: a global
  * selector (no parent) whose target is a family member and whose value is not
@@ -209,7 +217,9 @@ export function mergeOverrides(
  * it would serve a version the family does not lock. A parent-scoped selector
  * (`@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared`) is the
  * author's deliberate exception for one parent and is never refused; a key
- * pnpm cannot parse is left to the settings schema.
+ * pnpm cannot parse is left to the settings schema. A target whose version
+ * range excludes the member's locked version (`effect@3` over 4.1.7) can never
+ * reach the locked copy and is not refused.
  *
  * @internal
  */
@@ -222,6 +232,9 @@ export function contradictingOverride(
 		if (Result.isFailure(parsed) || Option.isSome(parsed.success.parent)) continue;
 		const member = members.get(parsed.success.target.name);
 		if (member === undefined || value === member.version) continue;
+		// A range that excludes the locked version never reaches the locked copy.
+		const range = Option.getOrUndefined(parsed.success.target.range);
+		if (range !== undefined && !reaches(range, member.version)) continue;
 		return `overrides: "${key}": "${value}" pins family member "${parsed.success.target.name}" on every edge, but family "${member.family}" (catalog "${member.catalog}") locks it at ${member.version}: write "${member.version}", or scope the override to a parent (\`<parent>>${parsed.success.target.name}\`)`;
 	}
 	return undefined;
