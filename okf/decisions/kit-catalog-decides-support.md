@@ -2,7 +2,7 @@
 type: Decision
 title: The kit's settings catalog decides what the plugin supports
 description: What pnpm 12 accepts, as the kit's settings catalog describes it, is what the plugin supports; a kit change that breaks the plugin's public contract ships as a major, and the nested overrides and catalog forms are desugared at build time into the shape pnpm's hook receives.
-status: draft
+status: stable
 tags:
   - architecture
   - compat
@@ -25,6 +25,13 @@ sources:
 x-okfit-integrity:
   generated:
     body: 596e9f889d0ee2e4
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:17Z
+    content: 6e39e728b220f1e0
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:17Z
 ---
 
 # The kit's settings catalog decides what the plugin supports

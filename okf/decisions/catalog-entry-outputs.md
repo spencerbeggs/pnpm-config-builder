@@ -2,7 +2,7 @@
 type: Decision
 title: A catalog entry names its two outputs, `dependency` and `peer`, and where its version comes from
 description: "A catalog entry is a bare string or `{ dependency, peer?, source?, exact? }`: `dependency` is served under `catalog:<name>`, `peer` (a hand-set string or a derived `{ value, strategy }`) under `catalog:<name>:peers`, and `source` is `npm` or `workspace`; the earlier `range`, entry-level `strategy` and `source: \"registry\"` fail the build naming their replacement."
-status: draft
+status: stable
 tags:
   - config
   - deps
@@ -23,6 +23,13 @@ sources:
 x-okfit-integrity:
   generated:
     body: dbeb4489a789328b
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:11Z
+    content: 5b467516ee1fa754
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:11Z
 ---
 
 # A catalog entry names its two outputs, `dependency` and `peer`, and where its version comes from

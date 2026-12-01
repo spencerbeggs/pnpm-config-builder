@@ -2,7 +2,7 @@
 type: Decision
 title: Catalog sync lives in the CLI
 description: The catalog-sync workflow is one `sync` command driven by a `sync` config block, not a script copied into each plugin repository and not a separate package.
-status: draft
+status: stable
 generated:
   by: okfit/claude-code
   at: 2026-11-29T03:41:48Z
@@ -20,6 +20,13 @@ tags:
 x-okfit-integrity:
   generated:
     body: a37b1068d22fae94
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:21Z
+    content: 665922a238d93e6f
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:21Z
 ---
 
 # Catalog sync lives in the CLI

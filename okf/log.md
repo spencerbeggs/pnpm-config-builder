@@ -1,5 +1,17 @@
 # Log
 
+## 2026-12-01
+
+* Updated A catalog declares locked families whose overrides are scoped to their owners
+* Updated A catalog entry names its two outputs, `dependency` and `peer`, and where its version comes from
+* Updated An opt-in `<name>:exact` catalog derived from each range
+* Updated Builds never write
+* Updated Catalog sync lives in the CLI
+* Updated Export keeps the file's entries for union and map fields by default
+* Updated No execution of the config
+* Updated The kit's settings catalog decides what the plugin supports
+* Updated sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
+
 ## 2026-11-30
 
 * Updated Managed pnpm fields

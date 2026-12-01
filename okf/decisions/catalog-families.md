@@ -2,7 +2,7 @@
 type: Decision
 title: A catalog declares locked families whose overrides are scoped to their owners
 description: "`catalogs.<name>.families` lists release families by name; every member is an exact npm entry that `upgrade` moves only under `--family`, and each owner glob pins the members on its regular dependency edges with `<owner>><member>` overrides, never graph-wide. It replaces `overridesFromCatalogs`, which now fails the build."
-status: draft
+status: stable
 tags:
   - deps
   - config
@@ -32,6 +32,13 @@ sources:
 x-okfit-integrity:
   generated:
     body: d5cf2dacdd97d1d7
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:13Z
+    content: 11b9660355df0352
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:13Z
 ---
 
 # A catalog declares locked families whose overrides are scoped to their owners

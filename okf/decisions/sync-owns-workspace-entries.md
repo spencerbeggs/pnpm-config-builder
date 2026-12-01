@@ -2,7 +2,7 @@
 type: Decision
 title: sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
 description: "Ownership of a catalog entry follows its `source`: `sync` moves only `source: \"workspace\"` entries, over every pair of `sync.catalogs`, and `upgrade` moves only npm entries, showing workspace rows read-only; a workspace entry in a catalog no sync pair owns fails every build and install."
-status: draft
+status: stable
 tags:
   - release
   - config
@@ -30,6 +30,13 @@ sources:
 x-okfit-integrity:
   generated:
     body: f4890db4af2926de
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:14Z
+    content: 0bdd73cadeb0ba86
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:14Z
 ---
 
 # sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build

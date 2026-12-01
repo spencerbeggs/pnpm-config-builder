@@ -19,11 +19,15 @@ x-okfit-integrity:
     body: ef005e08d4b6dc74
   verified:
     by: human:spencer
-    at: 2026-11-25T19:24:34Z
-    content: b616d9b57e152a40
+    at: 2026-11-30T23:59:09Z
+    content: 284c3c5ebaaa8b3c
 verified:
   - by: human:spencer
     at: 2026-11-25T19:24:34Z
+  - by: human:spencer
+    at: 2026-11-30T23:56:39Z
+  - by: human:spencer
+    at: 2026-11-30T23:59:09Z
 ---
 
 # An opt-in `<name>:exact` catalog derived from each range
