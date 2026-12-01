@@ -5,7 +5,7 @@ description: "derivePeerRange's \"lock\" strategy reuses the range's version tex
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T01:54:03Z
+  at: 2026-12-01T02:00:45Z
 sources:
   - id: peer-range
     resource: ../../package/src/cli/peer-range.ts
@@ -23,7 +23,7 @@ verified:
     at: 2026-11-25T19:21:37Z
 x-okfit-integrity:
   generated:
-    body: 643a602aed3cf2f9
+    body: 50dd13cf4f5b8854
   verified:
     by: human:spencer
     at: 2026-11-25T19:21:37Z
@@ -61,7 +61,7 @@ it has one (`^`/`~`). An exact range, which every locked family member is,
 has none to give, so the peer keeps the operator `currentPeer` already
 carries: `4.1.7` beside `~4.1.0` derives `~4.1.0`. When neither carries one,
 `"lock"` stays exact, a pin on a pin, and `"lock-minor"` takes the operator
-that holds the minor line: `~` from 1.0, `^` on 0.x. A bare floor version
+that holds the minor line: `~` on every major (a caret would admit only `0.0.0` on a 0.0.x line). A bare floor version
 (`4.1.0`) is never a `"lock-minor"` result: it names one release, usually
 not the catalogued one and often one that was never published, so a peer
 written that way is drift and is repaired to a range.[^peer-range]

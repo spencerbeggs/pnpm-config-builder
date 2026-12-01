@@ -45,7 +45,8 @@ function operatorOf(peer: string | undefined): "^" | "~" | "" {
  * exact, so the peer then keeps the operator `currentPeer` already carries:
  * `4.1.7` beside `~4.1.0` derives `~4.1.0`, never the bare `4.1.0`. When
  * neither carries one, "lock" stays exact (a pin on a pin), and "lock-minor"
- * takes the operator that holds the minor line: `~` from 1.0, `^` on 0.x. A
+ * takes `~`, which holds the minor line on every major (a caret would admit
+ * only `0.0.0` on a 0.0.x line). A
  * bare floor version is never a "lock-minor" result: it names one release,
  * usually not the catalogued one, and often one that was never published.
  *
@@ -98,8 +99,8 @@ export function derivePeerRange(
 			};
 		}
 		// A floor is a range or it is nothing: with no operator on either side,
-		// take the one that holds the minor line.
-		const floorPrefix = prefix !== "" ? prefix : parsed.major >= 1 ? "~" : "^";
+		// take `~`, which covers exactly the X.Y line on every major, 0.0.x included.
+		const floorPrefix = prefix !== "" ? prefix : "~";
 		return { range: `${floorPrefix}${parsed.major}.${parsed.minor}.0`, warning: null };
 	});
 }

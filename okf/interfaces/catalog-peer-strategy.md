@@ -7,7 +7,7 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T01:54:03Z
+  at: 2026-12-01T02:00:45Z
 sources:
   - id: discover-ts
     resource: ../../package/src/cli/discover.ts
@@ -21,7 +21,7 @@ tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: e36e8171ea23989a
+    body: c00f76974f21d590
 ---
 
 # Catalog entry, peer strategy, and version source
@@ -61,10 +61,10 @@ A `lock` or `lock-minor` peer takes its operator from `dependency` when that
 has one (`^` or `~`). An exact `dependency`, which every locked family member
 is, has none to give, so the peer keeps the operator its own `value` already
 carries: `4.1.7` beside `~4.1.0` stays `~4.1.0`. When neither carries one,
-`lock` stays exact and `lock-minor` takes `~` from 1.0 and `^` on 0.x. A
+`lock` stays exact and `lock-minor` takes `~` on every major. A
 `lock-minor` result is therefore always a range, never a bare floor version
 such as `4.1.0`: a `value` written that way is drift, repaired to `~4.1.0`
-(or `^0.74.0`) by the next run that moves the entry, which for a locked
+(or `~0.74.0`) by the next run that moves the entry, which for a locked
 family member is `upgrade --family <name>`. An `interop` peer is always a
 caret floor.[^peer-range-ts]
 

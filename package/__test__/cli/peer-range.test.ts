@@ -69,7 +69,10 @@ describe("derivePeerRange", () => {
 			// No peer to read, and a peer already stripped to the bare floor: both repair to a range.
 			expect(yield* derivePeerRange("4.1.7", "lock-minor")).toEqual({ range: "~4.1.0", warning: null });
 			expect(yield* derivePeerRange("4.1.7", "lock-minor", "4.1.0")).toEqual({ range: "~4.1.0", warning: null });
-			expect(yield* derivePeerRange("0.74.1", "lock-minor", "0.74.0")).toEqual({ range: "^0.74.0", warning: null });
+			expect(yield* derivePeerRange("0.74.1", "lock-minor", "0.74.0")).toEqual({ range: "~0.74.0", warning: null });
+			// A caret on a 0.0.x floor would admit only 0.0.0, usually unpublished.
+			expect(yield* derivePeerRange("0.0.5", "lock-minor")).toEqual({ range: "~0.0.0", warning: null });
+			expect(yield* derivePeerRange("0.0.5", "lock-minor", "0.0.0")).toEqual({ range: "~0.0.0", warning: null });
 			expect(yield* derivePeerRange("4.1.7", "lock-minor", ">=4 <5")).toEqual({ range: "~4.1.0", warning: null });
 		}),
 	);

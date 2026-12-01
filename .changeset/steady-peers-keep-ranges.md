@@ -19,7 +19,7 @@ The build now fails with a `ConfigError` when a catalog entry's name is the plug
 `upgrade` and `sync` no longer strip the operator from a `lock` or `lock-minor` peer when the dependency is exact, as every locked-family member is.
 
 * The peer keeps the operator its own literal carries, so `4.1.7` beside `~4.1.0` stays `~4.1.0`.
-* With no operator on either side, `lock-minor` writes a range (`~` from 1.0, `^` on 0.x) and `lock` stays exact.
+* With no operator on either side, `lock-minor` writes a `~` range and `lock` stays exact.
 * A peer already stripped to a bare floor such as `4.1.0` is repaired on the next run that moves the entry. For a locked family member, run `upgrade --family <name>`.
 * `upgrade` no longer refuses a `lock-minor` peer whose floor version was never published, such as a member first published at 4.1.5 with floor `~4.1.0`.
 

@@ -65,7 +65,7 @@ catalogs: {
   `dependency` (every locked family member) it keeps the operator `value`
   already carries, so write the floor as a range (`~4.1.0`, `^0.74.0`). A
   bare floor version (`4.1.0`) under `lock-minor` is drift, and the next run
-  that moves the entry rewrites it to `~4.1.0` (`^` on 0.x).
+  that moves the entry rewrites it to `~4.1.0`.
 - An `interop` member with `source: "workspace"` constrains its group
   through the `peerDependencies` in its own `package.json`, not the
   registry's. Only peers written as semver ranges count; `catalog:` and

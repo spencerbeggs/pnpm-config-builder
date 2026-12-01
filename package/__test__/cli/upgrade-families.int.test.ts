@@ -423,7 +423,7 @@ export const plugin = PnpmConfigPlugin({
 			const out = yield* runUpgrade({ file, ...unlock });
 			const written = readFileSync(file, "utf8");
 			expect(written).toContain('"@effect/chat-discord": { dependency: "4.1.7", peer: { value: "~4.1.0"');
-			expect(written).toContain('"@effect/tsgo": { dependency: "0.74.1", peer: { value: "^0.74.0"');
+			expect(written).toContain('"@effect/tsgo": { dependency: "0.74.1", peer: { value: "~0.74.0"');
 			expect(out.changed.map((r) => r.pkg)).toEqual(["@effect/chat-discord", "@effect/tsgo"]);
 		}).pipe(provideNodeFs),
 	);
