@@ -7,7 +7,7 @@ resource: ../../package/src/cli/main.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T04:09:49Z
 sources:
   - id: main
     resource: ../../package/src/cli/main.ts
@@ -29,7 +29,7 @@ tags:
   - dx
 x-okfit-integrity:
   generated:
-    body: b9a6ccaef0ff38a1
+    body: 51c8afb2f63aab43
 ---
 
 # CLI output, audience and exit codes
@@ -63,7 +63,10 @@ that is not a terminal gets none.
   accompanies a usage error.[^bin-e2e] A failure that wraps a foreign
   error (a YAML parse, a spawn, a schema decode) quotes that error's
   message, never its class name (`Fmt.errorText`, or `Fmt.describe` for a
-  value with no cause chain).
+  value with no cause chain). The one exception is a tagged error declared
+  with no message, which is quoted by its `_tag` rather than as an empty
+  string; an Effect `Cause` or `Exit` is quoted by its reasons, never as
+  JSON.
 - One-line outcomes (`Exported to …`, `Applied 1 change.`, `Applied N
   changes.`) carry a status glyph; success and info go to stdout. Counts
   agree with their noun (`Fmt.plural`), never a `(s)` suffix.

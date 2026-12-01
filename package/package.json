@@ -44,21 +44,21 @@
 		"@effected/workspaces": "catalog:effected:exact",
 		"@effected/yaml": "catalog:effected:exact",
 		"effect": "catalog:effected:exact",
-		"ink": "catalog:effected:build",
+		"ink": "catalog:effected",
 		"oxc-parser": "^0.161.0",
-		"react": "catalog:effected:build"
+		"react": "catalog:effected"
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effected",
 		"@effected/memfs": "catalog:effected",
 		"@effected/toml": "catalog:effected",
-		"@types/node": "catalog:effected:build",
-		"@types/react": "catalog:effected:build",
-		"rolldown": "catalog:effected:build",
-		"typescript": "catalog:effected:build"
+		"@types/node": "catalog:effected",
+		"@types/react": "catalog:effected",
+		"rolldown": "catalog:effected",
+		"typescript": "catalog:effected"
 	},
 	"peerDependencies": {
-		"rolldown": "catalog:effected:build:peers"
+		"rolldown": "catalog:effected:peers"
 	},
 	"peerDependenciesMeta": {
 		"rolldown": {

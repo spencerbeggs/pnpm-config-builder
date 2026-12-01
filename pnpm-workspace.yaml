@@ -1,10 +1,12 @@
 autoInstallPeers: true
 configDependencies:
-  "@effected/pnpm-plugin-effected": 0.27.11
+  "@effected/pnpm-plugin-effected": 0.28.0
   "@savvy-web/pnpm-plugin-silk": 0.56.0
+  "@vitest-agent/pnpm-plugin-vitest-agent": 0.1.4
 minimumReleaseAgeExclude:
   - "@effected/pnpm-plugin-effected"
   - "@savvy-web/pnpm-plugin-silk"
+  - "@vitest-agent/pnpm-plugin-vitest-agent"
 nodeOptions: --import=tsx
 overrides:
   tsdown>rolldown-plugin-dts: ^0.29.0
@@ -12,6 +14,8 @@ packages:
   - examples/*
   - package
 permissions:
+  rolldown-pnpm-config:
+    skills: true
   tsdown:
     skills: true
 skills:
