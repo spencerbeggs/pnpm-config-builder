@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/sync.ts
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T06:40:01Z
+  at: 2026-12-01T00:27:45Z
 sources:
   - id: sync-ts
     resource: ../../package/src/cli/commands/sync.ts
@@ -25,7 +25,7 @@ tags:
   - config
 x-okfit-integrity:
   generated:
-    body: 9d586ccf2dde28f8
+    body: fbdb9a16a2e7ce0b
 ---
 
 # sync command
@@ -47,20 +47,36 @@ rules of [CLI output](cli-output.md).
 
 | Mode | Writes | Network | What it does |
 | --- | --- | --- | --- |
-| `sync` | yes | registry | Refuses before any write if a publishable member is missing from the catalog; raises breaking floors when `sync.floors` is on; reads the release plan; runs `upgrade --yes` scoped to `sync.catalog`; repairs ripples (entries behind a version the plan releases only as a dependency bump); merges this run's moves into the running-list changeset (or rewrites a stale list when nothing moved); writes the commit-message file.[^sync-ts] |
-| `sync --check` | never | registry | The read-only release gate. Evaluates `versions` (the upgrade check path), `membership`, `floors` (only with `sync.floors: true`), `running-list` and `ripples`. Every section is evaluated; none stops the others. |
+| `sync` | yes | registry | Refuses before any write if a publishable member is missing from the catalog; raises breaking floors when `sync.floors` is on; reads the release plan; runs one `upgrade --yes` over every pair's catalog, moving only `source: "workspace"` entries; repairs ripples (workspace entries behind a version the plan releases only as a dependency bump); merges this run's moves into the running-list changeset, one heading per moved catalog, (or rewrites a stale list when nothing moved); writes the commit-message file.[^sync-ts] |
+| `sync --check` | never | registry | The read-only release gate. Evaluates `versions` (the upgrade check path, workspace entries only), `membership`, `floors` (only with `sync.floors: true`), `running-list` and `ripples`; `versions`, `membership` and `ripples` once per sync pair. Every section is evaluated; none stops the others. |
 | `sync --local` | never | none | The offline push gate: `membership`, plus `export` — parity between the catalogs in `pnpm-workspace.yaml` and what the **built** pnpmfile serves. It does not check version drift. |
 | `sync --floors-only` | yes | none | Only the floors step of a plain `sync`: writes or deletes the `.changeset/breaking-floor-*.md` files the release plan derives, then stops. No upgrade, running list or commit message. Needs `sync.floors: true`. |
 | `sync --check --floors-only` | never | none | The `floors` section of the gate alone; its remedy names `sync --floors-only`. Needs `sync.floors: true`. |
 
-Membership is the publishable workspace packages (`publishConfig.access`
-is `"public"`, never the `private` flag) matching `members.scope`, less
-`members.exclude` and the plugin's own package, that the sync catalog does
-not carry. A `sync.catalog` the config does not declare is an error, not an
-empty set, and so is a `members.scope` that matches no workspace package
-(`SyncWorkspaceError`, exit 1).
+`sync` reads its pairs from `sync.catalogs`, or from the one-pair
+`sync.catalog` + `sync.members` shorthand. It owns only the workspace
+entries of those catalogs: npm entries in a synced catalog are `upgrade`'s,
+and a ripple never moves one, even when it names a workspace package the
+plan bumps. A hand-set string `peer` is never derived on a ripple. An npm
+interop entry still joins its group, pinned at its current version. See
+[sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).
 
-`--local` skips the sync catalog and its derived `:peers` and `:exact`
+Membership is checked per pair: the publishable workspace packages
+(`publishConfig.access` is `"public"`, never the `private` flag) matching
+the pair's `members.scope`, less `members.exclude` and the plugin's own
+package, that the pair's catalog does not carry, or carries without
+`source: "workspace"` (a finding naming the package and catalog; `--check`
+and `--local` show it as a `- <name> (set source: "workspace")` row, and
+a write-mode `MembershipError` lists it in `notWorkspace`). A pair's catalog the config
+does not declare is an error, not an empty set; so is a `members.scope`
+that matches no workspace package, and so is a package matching two pairs'
+scopes (`SyncWorkspaceError`, exit 1).
+
+The build enforces the other half: a `source: "workspace"` entry in a
+catalog no pair owns fails `freeze`, so every build and install of the
+plugin refuses it.
+
+`--local` skips every synced catalog and its derived `:peers` and `:exact`
 twins by default:
 the workflow's sync commits only the config literal and the changesets and
 never re-exports `pnpm-workspace.yaml`, so the yaml's copy of that catalog
@@ -77,8 +93,10 @@ this package bundles (pinned exactly, per
 [kit dependency pins](../decisions/kit-dependency-pins.md)), not a copy the
 consuming workspace installs: the bundled copy is the planner of record.
 
-The commit-message file is the headline, a blank line, and one bullet per
-move, `- <pkg> <from> -> <to>`, with package names bare rather than inline
+The commit-message file is the headline (`chore(<scope>): sync catalog to
+the next release versions`, `catalogs` with more than one pair; `scope`
+defaults to the catalog name with one pair and is required with more), a
+blank line, and one bullet per move, `- <pkg> <from> -> <to>`, with package names bare rather than inline
 code, so a body of many moves passes commitlint presets that reject markdown
 in a body.
 
@@ -89,12 +107,19 @@ error:
 
 ```json
 {"command":"sync","mode":"check","evaluated":true,"sections":[
-  {"section":"versions","status":"ok"},
-  {"section":"membership","status":"findings","rows":["  - @acme/new"],"remedy":"..."}
+  {"section":"versions","catalog":"acme","status":"ok"},
+  {"section":"membership","catalog":"acme","status":"findings","rows":["  - @acme/new"],"remedy":"..."}
 ]}
 ```
 
 - `mode` is `"check"`, `"local"`, `"write"` or `"floors"`.
+- A section reported per pair (`versions`, `membership`, `ripples`) carries
+  `catalog`, also with a single pair; a failure no one pair owns (an
+  unreadable workspace or release plan) is one `error` section with no
+  `catalog`. With more than one pair, a text heading ends
+  `(catalog <name>)`, and the text view prints each distinct remedy once,
+  after every section, instead of under each one. A one-pair text view keeps
+  the remedy under its findings. The JSON `remedy` stays on every section.
 - Each section is `ok`, `findings` (an answer: the tree is out of sync) or
   `error` (the section could not be evaluated; `kind` names the cause).
 - `evaluated` is `false` when any section is `error`; branch on it before
@@ -118,7 +143,7 @@ No new code: `sync` uses the table in [CLI output](cli-output.md).[^exit-codes-t
 | --- | --- |
 | `0` | every section ok, or the write succeeded |
 | `1` | a finding, a section that could not be evaluated, or a failed write (membership, release plan, upgrade, workspace) |
-| `64` | `--check` with `--local`, or `--floors-only` with `--local`; `--floors-only` on a config whose `sync.floors` is off; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block, an empty `members.scope` included (`SyncUsageError`, `SyncConfigError`) |
+| `64` | `--check` with `--local`, or `--floors-only` with `--local`; `--floors-only` on a config whose `sync.floors` is off; a config that does not parse or has no `PnpmConfigPlugin(...)` call; or no or an invalid `sync` block: an empty `members.scope`, both `sync.catalogs` and the shorthand, two pairs naming one catalog, or several pairs without `commit.scope` (`SyncUsageError`, `SyncConfigError`) |
 
 Exit `1` does not mean drift; read the report or the JSON first.
 

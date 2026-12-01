@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { PluginConfig, SyncConfig } from "../../src/define-plugin.js";
+import type { PluginConfig, SyncConfig, SyncMembers } from "../../src/define-plugin.js";
 import type { ManagedField } from "../../src/registry.js";
 import { FIELD_REGISTRY, MANAGED_FIELDS } from "../../src/registry.js";
 import { STRATEGY_TABLE } from "../../src/runtime/strategies/table.js";
@@ -19,11 +19,11 @@ const PLUGIN_KEYS = {
 	name: true,
 	sync: true,
 	local: true,
-	overridesFromCatalogs: true,
 } as const satisfies Record<Exclude<keyof PluginConfig, ManagedField>, true>;
 
 /** Every `SyncConfig` key, top level then nested. A new key breaks typecheck here. */
 const SYNC_TOP = {
+	catalogs: true,
 	catalog: true,
 	members: true,
 	changeset: true,
@@ -31,10 +31,14 @@ const SYNC_TOP = {
 	floors: true,
 	local: true,
 } as const satisfies Record<keyof SyncConfig, true>;
-const SYNC_MEMBERS = { scope: true, packages: true, exclude: true } as const satisfies Record<
-	keyof SyncConfig["members"],
-	true
->;
+// `SyncConfig` is a union whose catalogs form declares `members?: never`, so
+// `keyof SyncConfig["members"]` is `never` and would accept any object: key on `SyncMembers`.
+const SYNC_MEMBERS = { scope: true, packages: true, exclude: true } as const satisfies Record<keyof SyncMembers, true>;
+// The guards must refuse an extra key, or they check nothing.
+// @ts-expect-error bogus is not a SyncMembers key
+void ({ scope: true, packages: true, exclude: true, bogus: true } as const satisfies Record<keyof SyncMembers, true>);
+// @ts-expect-error bogus is not a SyncConfig key
+void ({ ...SYNC_TOP, bogus: true } as const satisfies Record<keyof SyncConfig, true>);
 const SYNC_CHANGESET = { path: true, bump: true } as const satisfies Record<
 	keyof NonNullable<SyncConfig["changeset"]>,
 	true

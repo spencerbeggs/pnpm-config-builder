@@ -9,7 +9,17 @@ import { makeWorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
 import { provideNodeFs } from "../utils/fs.js";
 import type { StubSpec } from "../utils/stub-resolver.js";
 import { makeStubResolver, stubResolverLayer } from "../utils/stub-resolver.js";
-import { SYNC_CONFIG_PATH, addPublishableMember, configSource, scratch, syncCli, treeHash } from "../utils/sync.js";
+import {
+	PAIRS_FIXTURE,
+	SYNC_CONFIG_PATH,
+	addPublishableMember,
+	configSource,
+	failingWorkspaceResolver,
+	pairsConfigSource,
+	scratch,
+	syncCli,
+	treeHash,
+} from "../utils/sync.js";
 
 // `@x/b` is a 0.x dependent with a `workspace:^` peer on `@x/a`, so its patch crosses a breaking floor.
 const FLOORS_FIXTURE = fileURLToPath(new URL("../fixtures/sync/write-floors/", import.meta.url));
@@ -104,7 +114,7 @@ describe("sync --check", () => {
 			const root = scratch(configSource({ withB: false }));
 			const doc = yield* check(root);
 			expect(sectionOf(doc.sections, "versions")).toMatchObject({ status: "findings" });
-			expect(sectionOf(doc.sections, "ripples")).toEqual({ section: "ripples", status: "ok" });
+			expect(sectionOf(doc.sections, "ripples")).toEqual({ section: "ripples", catalog: "x", status: "ok" });
 		}).pipe(provideNodeFs),
 	);
 
@@ -123,25 +133,85 @@ describe("sync --check", () => {
 		}).pipe(provideNodeFs),
 	);
 
+	// The failing read is a real workspace member through the workspace
+	// resolver, the one path sync resolves; the registry failing an npm entry
+	// in the same catalog is the control, since sync never resolves it.
 	it.effect("a resolver failure is an error section, not drift; the other sections are still evaluated", () =>
 		Effect.gen(function* () {
 			const root = scratch(configSource({ bFromRegistry: true }));
-			const doc = yield* check(root, { failVersions: ["@x/b"] });
+			const doc = yield* runSyncCheck({
+				...resolvers(root, { failVersions: ["@x/b"] }),
+				workspaceResolver: failingWorkspaceResolver(root, "@x/a"),
+			});
 			expect(doc.evaluated).toBe(false);
 			const versions = sectionOf(doc.sections, "versions");
-			expect(versions).toMatchObject({ status: "error", kind: "resolution" });
+			expect(versions).toMatchObject({ status: "error", kind: "resolution", catalog: "x" });
+			expect(versions?.status === "error" && versions.message).toContain("@x/a");
+			expect(versions?.status === "error" && versions.message).not.toContain("@x/b");
 			expect(sectionOf(doc.sections, "membership")).toMatchObject({ status: "ok" });
-			expect(sectionOf(doc.sections, "ripples")).toMatchObject({ status: "findings" });
 			expect(syncCheckExit(doc)).toBe(1);
+		}).pipe(provideNodeFs),
+	);
 
-			const { exit, code, stdout } = yield* syncCli(
-				[join(root, SYNC_CONFIG_PATH), "--check"],
-				stubResolverLayer({ failVersions: ["@x/b"] }),
-			);
+	it.effect("the control: a registry failure on an npm entry is no error, since sync never resolves it", () =>
+		Effect.gen(function* () {
+			const root = scratch(configSource({ bFromRegistry: true }));
+			const doc = yield* check(root, { failVersions: ["@x/b"] });
+			expect(sectionOf(doc.sections, "versions")).toMatchObject({ status: "findings" });
+			expect(doc.evaluated).toBe(true);
+		}).pipe(provideNodeFs),
+	);
+
+	// Through the command, the workspace resolver is the real one: a workspace
+	// entry naming a package outside the workspace is what fails it.
+	it.effect("the command prints a workspace resolver failure as a check failure, never as drift", () =>
+		Effect.gen(function* () {
+			const missing = '   "@x/missing": { dependency: "^1.0.0", source: "workspace" },\n';
+			const root = scratch(configSource().replace('   "@x/a":', `${missing}   "@x/a":`));
+			const { exit, code, stdout } = yield* syncCli([join(root, SYNC_CONFIG_PATH), "--check"]);
 			expect(Exit.isSuccess(exit)).toBe(true);
 			expect(code).toBe(1);
 			expect(stdout).toContain(CHECK_FAILED_LABEL);
+			expect(stdout).toContain("@x/missing");
 			expect(stdout).not.toContain("drift detected");
+		}).pipe(provideNodeFs),
+	);
+
+	// `@x/a`/`@x/b` move in `x` (an upgrade move and a ripple), `@y/c` in `y`;
+	// `@z/e` is publishable and uncatalogued in `z`.
+	it.effect("--check reports versions, membership and ripples per catalog", () =>
+		Effect.gen(function* () {
+			const root = scratch(pairsConfigSource(), PAIRS_FIXTURE);
+			addPublishableMember(root, "e", "@z/e");
+			const doc = yield* check(root, { versions: { "@rspress/core": ["2.0.0", "2.1.0"] } });
+			expect(doc.evaluated).toBe(true);
+			expect(doc.sections.map((s) => [s.section, "catalog" in s ? s.catalog : undefined, s.status])).toEqual([
+				["versions", "x", "findings"],
+				["versions", "y", "findings"],
+				["versions", "z", "ok"],
+				["membership", "x", "ok"],
+				["membership", "y", "ok"],
+				["membership", "z", "findings"],
+				["running-list", undefined, "ok"],
+				["ripples", "x", "findings"],
+				["ripples", "y", "ok"],
+				["ripples", "z", "ok"],
+			]);
+			const versionsY = doc.sections.find((s) => s.section === "versions" && s.catalog === "y");
+			expect(versionsY).toMatchObject({ rows: ["  y.@y/c  ^2.0.0 -> ^2.0.1  (workspace)"] });
+			const membershipZ = doc.sections.find((s) => s.section === "membership" && s.catalog === "z");
+			expect(membershipZ).toMatchObject({ rows: ["  - @z/e"] });
+
+			const { code, stdout } = yield* syncCli(
+				[join(root, SYNC_CONFIG_PATH), "--check"],
+				stubResolverLayer({ versions: { "@rspress/core": ["2.0.0", "2.1.0"] } }),
+			);
+			expect(code).toBe(1);
+			expect(stdout).toContain("Catalog drift detected in 1 package (catalog x):");
+			expect(stdout).toContain("Catalog drift detected in 1 package (catalog y):");
+			expect(stdout).toContain("Publishable packages missing from the catalog (catalog z):");
+			expect(stdout).toContain("Catalog is behind on 1 dependency-ripple bump (catalog x):");
+			expect(stdout).not.toContain("@rspress/core");
 		}).pipe(provideNodeFs),
 	);
 

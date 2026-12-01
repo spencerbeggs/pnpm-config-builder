@@ -20,7 +20,7 @@ export const plugin = PnpmConfigPlugin({
   silk: {
    packages: {
     typescript: "^5.9.0",
-    vitest: { range: "^4.0.0", peer: "^4.0.0", strategy: "lock-minor" },
+    vitest: { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock-minor" } },
    },
   },
  },
@@ -43,8 +43,8 @@ describe("runUpgrade (non-interactive)", () => {
 			// typescript ^5.9.0 -> ^5.9.3 (not 6.0.0)
 			expect(result).toContain('typescript: "^5.9.3"');
 			// vitest range ^4.0.0 -> ^4.2.3, peer recomputed via lock-minor -> ^4.2.0
-			expect(result).toContain('range: "^4.2.3"');
-			expect(result).toContain('peer: "^4.2.0"');
+			expect(result).toContain('dependency: "^4.2.3"');
+			expect(result).toContain('peer: { value: "^4.2.0"');
 			expect(result).not.toContain("6.0.0");
 			expect(out.updated).toBe(2);
 		}).pipe(provideNodeFs),
@@ -94,8 +94,8 @@ export const plugin = PnpmConfigPlugin({
 describe("runUpgrade (interop)", () => {
 	const SRC = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: { packages: {
- effect: { range: "^3.16.0", strategy: "interop" },
- "@effect/cli": { range: "^0.70.0", strategy: "interop" },
+ effect: { dependency: "^3.16.0", peer: { value: "^3.16.0", strategy: "interop" } },
+ "@effect/cli": { dependency: "^0.70.0", peer: { value: "^0.70.0", strategy: "interop" } },
 } } } });
 `;
 	it.effect("downgrades a dependent and materializes caret peers", () =>
@@ -110,9 +110,9 @@ export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: 
 			});
 			const out = yield* runUpgrade({ file, resolver });
 			const result = readFileSync(file, "utf8");
-			expect(result).toContain('effect: { range: "^3.17.0"'); // effect bumped in-range
-			expect(result).toContain('"@effect/cli": { range: "^0.70.0"'); // cli held — 0.71 needs effect ^3.18
-			expect(result).toContain('peer: "^3.16.0"'); // effect peer floor from cli@0.70
+			expect(result).toContain('effect: { dependency: "^3.17.0"'); // effect bumped in-range
+			expect(result).toContain('"@effect/cli": { dependency: "^0.70.0"'); // cli held — 0.71 needs effect ^3.18
+			expect(result).toContain('peer: { value: "^3.16.0"'); // effect peer floor from cli@0.70
 			expect(out.conflicts).toEqual([]);
 		}).pipe(provideNodeFs),
 	);
@@ -127,7 +127,7 @@ describe("runUpgrade (--yes strictness)", () => {
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
-  "left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" },
+  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -153,7 +153,7 @@ export const plugin = PnpmConfigPlugin({
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
-  "@changesets/cli": { range: "^3.0.0-next.8", peer: "^3.0.0-next.8", strategy: "lock-minor" },
+  "@changesets/cli": { dependency: "^3.0.0-next.8", peer: { value: "^3.0.0-next.8", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -203,7 +203,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { range: "3.4.1", peer: "3.4.1", strategy: "lock-minor" },
+  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -252,7 +252,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  minimumReleaseAge: 1440,
  catalogs: { silk: { packages: {
-  "left-pad": { range: "^2.0.0", peer: "^2.1.0", strategy: "lock-minor" },
+  "left-pad": { dependency: "^2.0.0", peer: { value: "^2.1.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -266,7 +266,7 @@ export const plugin = PnpmConfigPlugin({
 			const exit = yield* Effect.exit(runUpgrade({ file, resolver }));
 
 			expect(Exit.isSuccess(exit), `validation must run against the ungated list: ${failureText(exit)}`).toBe(true);
-			expect(readFileSync(file, "utf8")).toContain('peer: "^2.0.0"'); // drifted peer resynced
+			expect(readFileSync(file, "utf8")).toContain('peer: { value: "^2.0.0"'); // drifted peer resynced
 		}).pipe(provideNodeFs),
 	);
 });
@@ -281,7 +281,7 @@ describe("the reported prerelease-peer bug (@changesets/cli lock)", () => {
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { default: { packages: {
-  "@changesets/cli": { range: "^3.0.0-next.8", peer: "^3.0.0-next.8", strategy: "lock" },
+  "@changesets/cli": { dependency: "^3.0.0-next.8", peer: { value: "^3.0.0-next.8", strategy: "lock" } },
  } } },
 });
 `;

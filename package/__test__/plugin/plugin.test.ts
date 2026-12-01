@@ -5,7 +5,7 @@ import { PnpmConfigPlugin, createPnpmConfigPlugin } from "../../src/plugin/index
 
 const config = {
 	name: "@test/cfg",
-	catalogs: { silk: { packages: { a: { range: "^1.0.0", peer: "^1.0.0" } } } },
+	catalogs: { silk: { packages: { a: { dependency: "^1.0.0", peer: "^1.0.0" } } } },
 } satisfies PluginConfig;
 
 // rolldown hooks can be a function or an object { handler }; normalize for tests.

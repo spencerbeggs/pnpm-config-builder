@@ -58,10 +58,10 @@ describe("rolldown-pnpm-config bin", () => {
 		expect(readFileSync(join(cwd, "pnpm-workspace.yaml"), "utf8")).toContain("publicHoistPattern");
 	});
 
-	it("exports the overrides a catalog directive derives, with an authored selector winning", async () => {
-		// The static evaluator must accept the directive as a literal, freeze must fold
-		// it under `overrides`, and export must write the result — only the built bin
-		// proves all three at once.
+	it("exports the overrides a family's owners generate, with an authored selector winning", async () => {
+		// The static evaluator must accept a family as a literal, freeze must fold its
+		// owner-scoped pins under `overrides`, and export must write the result —
+		// only the built bin proves all three at once.
 		const cwd = workspaceCopy();
 		writeFileSync(
 			join(cwd, "pnpm.config.ts"),
@@ -72,14 +72,16 @@ export const plugin = PnpmConfigPlugin({
 	catalogs: {
 		effect: {
 			packages: {
-				effect: { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-				"@effect/vitest": { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
+				effect: { dependency: "4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
+				"@effect/vitest": { dependency: "4.0.3", peer: { value: "^4.0.0", strategy: "lock-minor" } },
 				"@effect/tsgo": "0.51.1",
 			},
+			families: [
+				{ name: "effect", members: ["effect", "@effect/*"], exclude: ["@effect/tsgo"], owners: ["@effected/*"] },
+			],
 		},
 	},
-	overridesFromCatalogs: { catalog: "effect", exclude: ["@effect/tsgo"] },
-	overrides: { "effect@^4.0.0": "4.0.2" },
+	overrides: { "@effected/*>effect": "4.0.2" },
 });
 `,
 		);
@@ -87,18 +89,15 @@ export const plugin = PnpmConfigPlugin({
 		expect(r.exitCode).toBe(0);
 		expect(r.stderr).toBe("");
 		const yaml = readFileSync(join(cwd, "pnpm-workspace.yaml"), "utf8");
-		expect(yaml).toContain("'@effect/vitest@^4.0.0': 4.0.3");
-		expect(yaml).toContain("effect@^4.0.0: 4.0.2"); // the authored selector wins
-		expect(yaml).not.toContain("tsgo@^0.51.0");
-		expect(yaml).not.toContain("overridesFromCatalogs");
-		// The catalog names the version each override pins (the authored winner
-		// included), so a `catalog:` dependent cannot escape the override; the
-		// peers catalog keeps its peer range, and the authored config keeps its caret.
+		expect(yaml).toContain("'@effected/*>@effect/vitest': 4.0.3");
+		expect(yaml).toContain("'@effected/*>effect': 4.0.2"); // the authored selector wins
+		expect(yaml).not.toContain(">@effect/tsgo");
+		expect(yaml).not.toContain("families");
+		// No override rewrites a catalog value: the served members stay exact, and
+		// the peers catalog keeps its peer range.
 		expect(yaml).toContain("'@effect/vitest': 4.0.3");
-		expect(yaml).toContain("effect: 4.0.2");
-		expect(yaml).not.toContain("^4.0.3");
+		expect(yaml).toContain("effect: 4.0.3");
 		expect(yaml).toContain("effect: ^4.0.0");
-		expect(readFileSync(join(cwd, "pnpm.config.ts"), "utf8")).toContain('range: "^4.0.3"');
 	});
 
 	it("keeps --check --format json's one-document contract even when no config is found", async () => {

@@ -28,7 +28,7 @@ export const plugin = PnpmConfigPlugin({
  catalogs: {
   effected: {
    packages: {
-    "@fix/bumped": { range: "${workspaceRange}", source: "workspace" },
+    "@fix/bumped": { dependency: "${workspaceRange}", source: "workspace" },
    },
   },
   silk: {
@@ -68,17 +68,14 @@ describe("checkJsonOutcome", () => {
 		}).pipe(provideNodeFs),
 	);
 
-	it.effect("emits mixed workspace and registry drift rows with from/to/source", () =>
+	it.effect("emits npm drift rows with from/to/source, leaving the workspace entry to sync", () =>
 		Effect.gen(function* () {
 			const result = yield* runCheck(MIXED("^0.2.0"));
 			const out = checkJsonOutcome(result);
 			expect(parseOnlyJson(out.data)).toEqual({
 				command: "check",
 				inSync: false,
-				drift: [
-					{ catalog: "effected", pkg: "@fix/bumped", from: "^0.2.0", to: "^0.3.0", source: "workspace" },
-					{ catalog: "silk", pkg: "typescript", from: "^5.9.0", to: "^5.9.3", source: "registry" },
-				],
+				drift: [{ catalog: "silk", pkg: "typescript", from: "^5.9.0", to: "^5.9.3", source: "npm" }],
 			});
 			expect(out.exitCode).toBe(1);
 			expect(out.failure).toBeUndefined();
@@ -121,11 +118,8 @@ describe("upgradeJsonOutcome", () => {
 			expect(parseOnlyJson(out.data)).toEqual({
 				command: "upgrade",
 				applied: false,
-				updated: 2,
-				changed: [
-					{ catalog: "effected", pkg: "@fix/bumped", from: "^0.2.0", to: "^0.3.0", source: "workspace" },
-					{ catalog: "silk", pkg: "typescript", from: "^5.9.0", to: "^5.9.3", source: "registry" },
-				],
+				updated: 1,
+				changed: [{ catalog: "silk", pkg: "typescript", from: "^5.9.0", to: "^5.9.3", source: "npm" }],
 				skipped: [],
 				conflicts: [],
 			});
@@ -140,8 +134,9 @@ describe("upgradeJsonOutcome", () => {
 			const out = upgradeJsonOutcome(result, false);
 			const doc = parseOnlyJson(out.data) as { applied: boolean; changed: unknown[] };
 			expect(doc.applied).toBe(true);
-			expect(doc.changed).toHaveLength(2);
-			expect(readFileSync(file, "utf8")).toContain('"@fix/bumped": { range: "^0.3.0", source: "workspace" }');
+			expect(doc.changed).toHaveLength(1);
+			// The workspace entry is sync's: upgrade leaves it as written.
+			expect(readFileSync(file, "utf8")).toContain('"@fix/bumped": { dependency: "^0.2.0", source: "workspace" }');
 		}).pipe(provideNodeFs),
 	);
 
@@ -151,7 +146,7 @@ describe("upgradeJsonOutcome", () => {
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: {
-  effected: { packages: { "@fix/bumped": { range: "^0.3.0", source: "workspace" } } },
+  effected: { packages: { "@fix/bumped": { dependency: "^0.3.0", source: "workspace" } } },
   silk: { packages: { typescript: "^5.9.3" } },
  },
 });

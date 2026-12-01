@@ -8,10 +8,7 @@ import type { ResolvedSync } from "../../../src/cli/sync/config.js";
 import { exportDrift, exportedCatalogNames, readServedCatalogs } from "../../../src/cli/sync/local-gate.js";
 
 const sync = (over: Partial<ResolvedSync> = {}): ResolvedSync => ({
-	catalog: "effected",
-	scope: "@x/*",
-	packages: undefined,
-	exclude: [],
+	pairs: [{ catalog: "effected", scope: "@x/*", packages: undefined, exclude: [] }],
 	changesetPath: ".changeset/catalog-sync.md",
 	bump: "patch",
 	commitScope: "effected",
@@ -32,6 +29,20 @@ const served = {
 describe("exportedCatalogNames", () => {
 	it("defaults to every served catalog except the sync catalog and its :peers and :exact twins", () => {
 		assert.deepStrictEqual(exportedCatalogNames(served, sync()), ["effected:build"]);
+	});
+	it("exportedCatalogNames excludes every pair and its :peers/:exact twins", () => {
+		const two = {
+			...served,
+			vitepress: { v: "^1.0.0" },
+			"vitepress:peers": { v: "^1.0.0" },
+			"vitepress:exact": { v: "1.0.0" },
+			vitepressish: { w: "^1.0.0" },
+		};
+		const pairs = [
+			{ catalog: "effected", scope: "@x/*", packages: undefined, exclude: [] },
+			{ catalog: "vitepress", scope: "v-*", packages: undefined, exclude: [] },
+		];
+		assert.deepStrictEqual(exportedCatalogNames(two, sync({ pairs })), ["effected:build", "vitepressish"]);
 	});
 	it("lets an explicit localCatalogs win", () => {
 		assert.deepStrictEqual(exportedCatalogNames(served, sync({ localCatalogs: ["effected"] })), ["effected"]);
@@ -59,6 +70,28 @@ describe("exportDrift", () => {
 				catalogs: { "effected:build": { tsdown: "^0.17.0", only: "^1.0.0" } },
 			}),
 			[],
+		);
+	});
+	it("finds the default catalog under catalog", () => {
+		assert.deepStrictEqual(exportDrift({ default: { a: "1" } }, ["default"], { catalog: { a: "1" } }), []);
+		assert.deepStrictEqual(exportDrift({ default: { a: "1" } }, ["default"], { catalog: { entries: { a: "2" } } }), [
+			"  default.a  served 1, pnpm-workspace.yaml 2",
+		]);
+	});
+	it("reads a file whose nested sub-key sits beside its twin", () => {
+		assert.deepStrictEqual(
+			exportDrift({ default: { a: "1" } }, ["default"], {
+				catalog: { entries: { a: "1" }, mode: "strict" },
+				catalogMode: "prefer",
+			}),
+			[],
+		);
+	});
+	it("throws on catalog beside catalogs.default", () => {
+		assert.throws(
+			() =>
+				exportDrift({ default: { a: "1" } }, ["default"], { catalog: { a: "1" }, catalogs: { default: { a: "1" } } }),
+			/catalog and catalogs.default/,
 		);
 	});
 });

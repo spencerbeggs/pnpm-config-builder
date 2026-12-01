@@ -16,7 +16,10 @@ export interface Ripple {
 	readonly from: string;
 	/** The range the plan calls for, operator preserved. */
 	readonly to: string;
-	/** The recomputed peer range; undefined when the entry declares none. */
+	/**
+	 * The recomputed peer range; undefined when the entry derives none: no peer
+	 * at all, or a hand-set string peer, which a ripple leaves as written.
+	 */
 	readonly peer: string | undefined;
 	/**
 	 * Present when the peer derivation degraded (`lock-minor` on a prerelease
@@ -30,9 +33,9 @@ export interface Ripple {
  *
  * @remarks
  * The peer follows the entry's strategy through `derivePeerRange`, so `lock`
- * pins it and `lock-minor` floors it. An entry with no peer literal keeps none.
- * A peer literal with no declared strategy floors as `lock-minor`, matching the
- * scripts this ports.
+ * pins it and `lock-minor` floors it. Only `peer: { value, strategy }` is
+ * derived: a bare-string peer is hand-set, so it keeps its value, and an
+ * entry with no peer keeps none.
  *
  * @internal
  */
@@ -49,7 +52,9 @@ export const rippleMismatches = Effect.fn("Sync.rippleMismatches")(function* (
 		// `to` is a plan version behind an operator the entry already parsed, so
 		// derivation cannot reject it: a failure here is a defect, not input.
 		const derived =
-			entry.peer === undefined ? undefined : yield* Effect.orDie(derivePeerRange(to, entry.strategy ?? "lock-minor"));
+			entry.peer === undefined || entry.strategy === undefined
+				? undefined
+				: yield* Effect.orDie(derivePeerRange(to, entry.strategy));
 		const warning = derived?.warning?.message;
 		ripples.push({
 			catalog: entry.catalog,

@@ -5,10 +5,10 @@ import { deriveAllowedVersions, resolvePeerDependencyRules } from "../../src/plu
 const catalogs: Record<string, CatalogDeclaration> = {
 	effect: {
 		packages: {
-			effect: { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
-			"@effect/platform-node": { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
+			effect: { dependency: "4.0.0-beta.99", peer: { value: "4.0.0-beta.99", strategy: "lock" } },
+			"@effect/platform-node": { dependency: "4.0.0-beta.99", peer: { value: "4.0.0-beta.99", strategy: "lock" } },
 			"@effect/vitest": "4.0.0-beta.99", // bare-string exact entry — also participates
-			"@effect/loose": { range: "^4.0.0", strategy: "lock" }, // non-exact — skipped
+			"@effect/loose": { dependency: "^4.0.0", peer: { value: "^4.0.0", strategy: "lock" } }, // non-exact — skipped
 		},
 	},
 	v3: {

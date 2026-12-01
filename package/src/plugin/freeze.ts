@@ -1,12 +1,17 @@
 import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
 import { Data, Effect, Predicate, Schema } from "effect";
-import { normalizeCatalogs } from "../catalogs.js";
+import type { CatalogDeclaration } from "../catalogs.js";
+import { normalizeCatalogs, sourceOf } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
 import { FIELD_REGISTRY, FIELD_SCHEMAS } from "../registry.js";
 import type { Base, Enforcement, Manifest } from "../runtime/types.js";
 import { resolvePeerDependencyRules } from "./allowed-versions.js";
-import { pinCatalogs, resolveOverrides } from "./overrides-from-catalogs.js";
+import { contradictingOverride, mergeOverrides, resolveFamilies } from "./families.js";
+import { desugarSecondForms, isWrappedField } from "./second-forms.js";
+import { syncedCatalogNames } from "./synced-catalogs.js";
+
+export { isWrappedField };
 
 /**
  * Typed failure for invalid plugin configuration, surfaced as a build error.
@@ -79,25 +84,112 @@ const SUCCESSOR_HINTS: Readonly<Record<string, string>> = {
 };
 
 /** Config keys that are not pnpm settings: the plugin's own metadata and directives. */
-const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "overridesFromCatalogs", "sync"]);
-
-/** Keys recognized by the wrapped `{ value, enforcement?, excludeByRepo? }` form. */
-const WRAPPED_KEYS = new Set(["value", "enforcement", "excludeByRepo"]);
+const PLUGIN_KEYS: ReadonlySet<string> = new Set(["name", "catalogs", "local", "sync"]);
 
 /**
- * True only when `input` is the wrapped `{ value, enforcement?, excludeByRepo? }`
- * form: a `value` key and no foreign keys. This disambiguates from a
- * record-valued field that happens to contain a `value` key (e.g.
- * `overrides: { value: ">=1", lodash: ">=4" }`), which has keys outside the
- * recognized set and is therefore treated as a bare value. The single
- * definition of "wrapped" — the CLI's static readers use it too.
- *
- * @internal
+ * The first entry key an earlier release read that this one does not, as a
+ * message naming what to write instead, or `undefined` when every entry is in
+ * the current shape. An entry carrying `range` beside `dependency` is refused
+ * too: reading `dependency` alone would ship the half-migrated entry silently.
  */
-export function isWrappedField(input: unknown): input is { value: unknown } {
-	if (!Predicate.isObject(input)) return false;
-	const keys = Object.keys(input);
-	return keys.includes("value") && keys.every((k) => WRAPPED_KEYS.has(k));
+function removedEntryKey(catalogs: Record<string, CatalogDeclaration>): string | undefined {
+	// A malformed `catalogs` fails later, as `Invalid catalogs`.
+	if (typeof catalogs !== "object" || catalogs === null) return undefined;
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (typeof decl !== "object" || decl === null || typeof decl.packages !== "object" || decl.packages === null) {
+			continue;
+		}
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (typeof spec !== "object" || spec === null) continue;
+			const entry = spec as unknown as Record<string, unknown>;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}"`;
+			if (Object.hasOwn(entry, "range")) {
+				return `${at} sets range, which is now dependency; rename range to dependency`;
+			}
+			if (Object.hasOwn(entry, "strategy")) {
+				return `${at} sets strategy on the entry, which is now peer.strategy; write peer: { value, strategy }`;
+			}
+			if (entry.source === "registry") {
+				return `${at} sets source: "registry", which is now "npm"; write source: "npm", or omit it`;
+			}
+		}
+	}
+	return undefined;
+}
+
+/** The keys each level of a catalog declaration reads; any other key fails the build. */
+const DECLARATION_KEYS = ["packages", "exact", "families"] as const;
+const ENTRY_KEYS = ["dependency", "peer", "source", "exact"] as const;
+const PEER_KEYS = ["value", "strategy"] as const;
+const FAMILY_KEYS = ["name", "members", "exclude", "owners"] as const;
+
+/** The first own key of `value` outside `known`, as a message naming it, where it sits and the keys to write instead. */
+function unknownKeyIn(value: object, known: readonly string[], at: string): string | undefined {
+	const key = Object.keys(value).find((name) => !known.includes(name));
+	if (key === undefined) return undefined;
+	const near = Fmt.suggest(key, known);
+	const hint = near.length > 0 ? `did you mean ${near.map((name) => `"${name}"`).join(" or ")}? ` : "";
+	return `${at} sets unknown key "${key}": ${hint}(valid keys: ${known.join(", ")})`;
+}
+
+/**
+ * The first key a catalog declaration, entry, object peer or family does not
+ * read, as a message naming the key, where it sits and the nearest valid key,
+ * or `undefined` when every key is known. Runs after {@link removedEntryKey},
+ * so a key an earlier release read keeps its own message. A key the build
+ * ignored would ship an entry the author did not write: `soruce: "workspace"`
+ * would serve an npm entry, and a peer's `stratgy` a hand-set value.
+ */
+function unknownCatalogKey(catalogs: Record<string, CatalogDeclaration>): string | undefined {
+	if (!Predicate.isObject(catalogs)) return undefined;
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (!Predicate.isObject(decl) || !Predicate.isObject(decl.packages)) continue;
+		const inDecl = unknownKeyIn(decl, DECLARATION_KEYS, `catalogs: catalog "${catalog}"`);
+		if (inDecl !== undefined) return inDecl;
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (!Predicate.isObject(spec)) continue;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}"`;
+			const inEntry = unknownKeyIn(spec, ENTRY_KEYS, at);
+			if (inEntry !== undefined) return inEntry;
+			const { peer } = spec as { readonly peer?: unknown };
+			const inPeer = Predicate.isObject(peer) ? unknownKeyIn(peer, PEER_KEYS, `${at}, in its peer,`) : undefined;
+			if (inPeer !== undefined) return inPeer;
+		}
+		// A malformed `families` fails in resolveFamilies, which names the shape.
+		if (!Array.isArray(decl.families)) continue;
+		for (const family of decl.families as readonly unknown[]) {
+			if (!Predicate.isObject(family)) continue;
+			const { name } = family as { readonly name?: unknown };
+			const inFamily = unknownKeyIn(family, FAMILY_KEYS, `catalogs: family "${String(name)}" in catalog "${catalog}"`);
+			if (inFamily !== undefined) return inFamily;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * The first `source: "workspace"` entry in a catalog no sync pair owns, as a
+ * message naming the entry, its catalog and the pair to add, or `undefined`
+ * when every workspace entry is owned. Only `sync` moves a workspace entry, so
+ * an orphan would never move at all.
+ */
+function orphanedWorkspaceEntry(catalogs: Record<string, CatalogDeclaration>, sync: unknown): string | undefined {
+	const owned = syncedCatalogNames(sync);
+	for (const [catalog, decl] of Object.entries(catalogs)) {
+		// Non-declaration siblings are normalizeCatalogs' to ignore.
+		if (owned?.includes(catalog) || !Predicate.isObject(decl) || !Predicate.isObject(decl.packages)) continue;
+		for (const [pkg, spec] of Object.entries(decl.packages)) {
+			if (sourceOf(spec) !== "workspace") continue;
+			const at = `catalogs: "${pkg}" in catalog "${catalog}" sets source: "workspace"`;
+			const pair = `{ catalog: "${catalog}", members: { scope } }`;
+			return owned === undefined
+				? `${at}, but the config has no \`sync\` block, and only sync moves a workspace entry: add sync: { catalogs: [${pair}] }, or set source: "npm"`
+				: `${at}, but no sync pair owns that catalog (sync owns ${owned.length > 0 ? owned.map((name) => `"${name}"`).join(", ") : "none"}): add ${pair} to sync.catalogs, or set source: "npm"`;
+		}
+	}
+	return undefined;
 }
 
 function normalizeField(input: unknown): FieldDecl {
@@ -119,9 +211,30 @@ function normalizeField(input: unknown): FieldDecl {
  * @internal
  */
 export function freeze(
-	config: PluginConfig,
+	authored: PluginConfig,
 ): Effect.Effect<{ base: Base; manifest: Manifest; name: string }, ConfigError> {
 	return Effect.gen(function* () {
+		// pnpm 12's nested `overrides` and `catalog` forms are rewritten into the flat
+		// settings first, so every later read sees one shape.
+		const config = yield* Effect.try({
+			try: () =>
+				desugarSecondForms(authored as unknown as Record<string, unknown>, "config") as unknown as PluginConfig,
+			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
+		});
+		// The directive's catalog-wide pins are gone: a family with owners scopes
+		// them, and a plain override still writes anything else.
+		if (Object.hasOwn(config, "overridesFromCatalogs")) {
+			return yield* Effect.fail(
+				new ConfigError({
+					message:
+						"`overridesFromCatalogs` is removed: declare a family with `owners` on the catalog (`catalogs.<name>.families`), or write `overrides`, instead",
+				}),
+			);
+		}
+		const removed = removedEntryKey(config.catalogs);
+		if (removed !== undefined) return yield* Effect.fail(new ConfigError({ message: removed }));
+		const unknown = unknownCatalogKey(config.catalogs);
+		if (unknown !== undefined) return yield* Effect.fail(new ConfigError({ message: unknown }));
 		const base: Base = {};
 		const manifest: Manifest = {};
 		// catalogs is always present and special: normalize the inline declarations into
@@ -132,6 +245,21 @@ export function freeze(
 			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
 		});
 		base.catalogs = yield* validateField("catalogs", CatalogsSchema, normalized);
+		// Families lock exact entries, so nothing in the served catalogs changes:
+		// they contribute only the owner-scoped overrides merged below.
+		const { overrides: generated, members } = yield* Effect.try({
+			try: () => resolveFamilies(config.catalogs),
+			catch: (error) => new ConfigError({ message: Fmt.describe(error) }),
+		});
+		// After desugaring, so pnpm 12's nested `overrides` form is checked in its flat spelling.
+		const authoredOverrides = normalizeField(config.overrides).value;
+		if (Predicate.isObject(authoredOverrides) && !Array.isArray(authoredOverrides)) {
+			const contradiction = contradictingOverride(authoredOverrides as Record<string, string>, members);
+			if (contradiction !== undefined) return yield* Effect.fail(new ConfigError({ message: contradiction }));
+		}
+		const orphan = orphanedWorkspaceEntry(config.catalogs, config.sync);
+		if (orphan !== undefined) return yield* Effect.fail(new ConfigError({ message: orphan }));
+		const hasGenerated = Object.keys(generated).length > 0;
 		// The runtime cannot tell a derived `<name>:exact` from an authored catalog,
 		// so the names that carry one travel in the manifest options. Read them from
 		// the declarations, not the `:exact` suffix, which an authored name can carry.
@@ -166,31 +294,29 @@ export function freeze(
 		}
 		const directiveError = (error: unknown) => new ConfigError({ message: Fmt.describe(error) });
 		for (const [field, reg] of Object.entries(FIELD_REGISTRY)) {
-			if (field === "catalogs") continue;
+			if (field === "catalogs" || field === "catalog") continue;
 			let raw = (config as unknown as Record<string, unknown>)[field];
-			// `overridesFromCatalogs` is a directive beside `overrides`, not a managed
-			// field of its own: with it present, an unauthored `overrides` still
-			// materializes so the derived table has somewhere to land.
-			if (raw === undefined && field === "overrides" && config.overridesFromCatalogs !== undefined) raw = {};
+			// Family-generated overrides need somewhere to land: with any present, an
+			// unauthored `overrides` still materializes.
+			if (raw === undefined && field === "overrides" && hasGenerated) raw = {};
 			if (raw === undefined) continue;
 			const decl = normalizeField(raw);
 			const schema = FIELD_SCHEMAS[field as keyof typeof FIELD_SCHEMAS];
-			// Two fields carry build-time directives that derive entries from the
-			// catalogs: `peerDependencyRules.allowedVersionsFromCatalogs` folds into
+			// Two fields carry entries derived from the catalogs:
+			// `peerDependencyRules.allowedVersionsFromCatalogs` folds into
 			// `allowedVersions` (and is stripped so the value passes the schema), and
-			// `overridesFromCatalogs` folds under `overrides`. Both are baked into
-			// `base` here, so the runtime pnpmfile, `export` and `preview` all emit them.
+			// the families' owner-scoped pins merge under `overrides`. Both are baked
+			// into `base` here, so the runtime pnpmfile, `export` and `preview` all
+			// emit them. An authored `overrides` that is not a record goes to the
+			// schema untouched, which refuses it rather than losing it in a merge.
 			const value =
 				field === "peerDependencyRules"
 					? yield* Effect.try({
 							try: () => resolvePeerDependencyRules(decl.value, config.catalogs),
 							catch: directiveError,
 						})
-					: field === "overrides"
-						? yield* Effect.try({
-								try: () => resolveOverrides(decl.value, config.overridesFromCatalogs, config.catalogs),
-								catch: directiveError,
-							})
+					: field === "overrides" && hasGenerated && Predicate.isObject(decl.value) && !Array.isArray(decl.value)
+						? mergeOverrides(decl.value as Record<string, string>, generated)
 						: decl.value;
 			base[field] = yield* validateField(field, schema, value);
 			manifest[field] = {
@@ -199,21 +325,6 @@ export function freeze(
 				...(decl.options ? { options: decl.options } : {}),
 			};
 		}
-		// A catalog member the overrides directive pins ships the pinned version,
-		// not its authored range: pnpm never applies an override to a `catalog:`
-		// specifier, so the two must name the same version. Runs after the loop so
-		// it reads the final `overrides`, hand-authored winners included.
-		// pinCatalogs throws when a range override wins over a member the exact catalog names.
-		base.catalogs = yield* Effect.try({
-			try: () =>
-				pinCatalogs(
-					base.catalogs as Record<string, Record<string, string>>,
-					base.overrides,
-					config.overridesFromCatalogs,
-					config.catalogs,
-				),
-			catch: directiveError,
-		});
 		// `base.catalogs` is unconditionally decoded above; a missing/invalid
 		// catalogs map already fails as `Invalid catalogs: …`, so no further guard.
 		return { base, manifest, name: config.name };

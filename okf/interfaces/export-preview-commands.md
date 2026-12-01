@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/export.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:24:38Z
+  at: 2026-11-30T20:23:27Z
 sources:
   - id: export-ts
     resource: ../../package/src/cli/commands/export.ts
@@ -19,7 +19,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: 976195ce64c3c8df
+    body: 158272187b4399aa
 ---
 
 # export and preview commands
@@ -103,6 +103,21 @@ at their local paths, over the result.[^export-ts]
 
 `preview` shows the same result for union and map fields, since it is built
 from the same pipeline.
+
+## The default catalog and nested forms
+
+`export` writes the default catalog under the key the consumer's
+`pnpm-workspace.yaml` already uses: flat `catalog`, nested `catalog` with
+sub-keys, or `catalogs.default`; when the file has neither it writes
+`catalogs.default`, and it never writes both. Nested `overrides` in the file
+stays nested (`rules`, `unused`). The default catalog merges per package with
+the file's own entries: the managed value wins on a shared key and entries only
+the file holds are kept. Preview and the sync export gate read either spelling,
+and a second-form conflict surfaces as `PreviewError`, `LocalGateError` or
+`ExportError`.
+
+Open gap: named catalogs still replace by name on export, while install keeps
+the consumer's entries. This is pre-existing and not fixed here.
 
 ## `export [path] --dry-run [--full]`
 

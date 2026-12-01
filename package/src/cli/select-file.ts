@@ -55,10 +55,16 @@ export function pickConfigCandidate(
 }
 
 /**
- * Restrict entries to a single catalog by name, or return all when undefined.
+ * Restrict entries to a catalog by name, or to any of a list of them; return
+ * all when undefined.
  *
  * @internal
  */
-export function filterEntriesByCatalog(entries: readonly CatalogEntry[], catalog: string | undefined): CatalogEntry[] {
-	return catalog === undefined ? [...entries] : entries.filter((e) => e.catalog === catalog);
+export function filterEntriesByCatalog(
+	entries: readonly CatalogEntry[],
+	catalog: string | readonly string[] | undefined,
+): CatalogEntry[] {
+	if (catalog === undefined) return [...entries];
+	const scope: readonly string[] = typeof catalog === "string" ? [catalog] : catalog;
+	return entries.filter((e) => scope.includes(e.catalog));
 }

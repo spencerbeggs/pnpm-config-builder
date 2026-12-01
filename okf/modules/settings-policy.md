@@ -1,13 +1,13 @@
 ---
 type: Module
 title: Settings policy table
-description: The plugin's merge strategy and enforcement for each of the 110 pnpm settings it manages, laid over the pnpm 12 settings catalog from @effected/pnpm/settings.
+description: The plugin's merge strategy and enforcement for each of the 113 pnpm settings it manages, laid over the pnpm 12 settings catalog from @effected/pnpm/settings.
 resource: ../../package/src/registry.ts
 x-okfit-kind: package
 status: stable
 generated:
   by: claude-code/opus
-  at: 2026-11-13T06:08:51Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: registry
     resource: ../../package/src/registry.ts
@@ -17,7 +17,7 @@ sources:
     resource: "npm:@effected/pnpm/settings"
 x-okfit-integrity:
   generated:
-    body: 6b21621a91bde3e4
+    body: d515c982d3fd0fa4
 ---
 
 # Settings policy table
@@ -54,11 +54,14 @@ setting the table has no policy for.[^freeze]
 ## What lives inside
 
 Only policy. The strategies a policy names are owned by `runtime/strategies/`;
-`catalogs`, `overrides` (with `overridesFromCatalogs`) and
+`catalogs`, `overrides` (fed by the catalogs' `families`) and
 `peerDependencyRules` (with `allowedVersionsFromCatalogs`) carry build-time
 directives resolved in `freeze` before validation. See
 [settings-catalog-from-the-kit](../decisions/settings-catalog-from-the-kit.md)
-for why the facts moved to the kit.
+for why the facts moved to the kit, and
+[kit-catalog-decides-support](../decisions/kit-catalog-decides-support.md)
+for why the nested `overrides` and `catalog` forms are desugared in `freeze`
+and `warnUnusedOverrides`, `catalogPrune` and `saveCatalogName` are managed.
 
 [^registry]: registry
 [^freeze]: freeze

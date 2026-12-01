@@ -6,6 +6,7 @@ import { buildDiff } from "./diff/build.js";
 import { renderExportDiff } from "./diff/render.js";
 import type { DiffMeta } from "./diff/types.js";
 import { effectiveManaged, vanillaManaged } from "./effective.js";
+import { respellForFile } from "./respell.js";
 import { renderSimulated } from "./simulated-view.js";
 import { overlayWorkspace } from "./workspace-overlay.js";
 
@@ -36,7 +37,9 @@ export function buildPreviewViews(input: {
 		managedKeys: WORKSPACE_FIELDS,
 	};
 	const effective = effectiveManaged(input.managed, input.local, input.parsed, input.manifest, input.rootName);
-	const merged = overlayWorkspace(effective, input.parsed);
+	// The default catalog and the nested forms go back in the file's own spelling.
+	const { effective: spelled, parsed: fileBase } = respellForFile(effective, input.parsed);
+	const merged = overlayWorkspace(spelled, fileBase);
 	const vanilla = vanillaManaged(input.managed, input.manifest, input.rootName);
 
 	const before = PnpmWorkspaceFile.canonicalize(input.parsed) as Record<string, unknown>;

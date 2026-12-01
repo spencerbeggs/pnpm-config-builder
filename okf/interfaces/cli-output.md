@@ -7,7 +7,7 @@ resource: ../../package/src/cli/main.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: main
     resource: ../../package/src/cli/main.ts
@@ -29,7 +29,7 @@ tags:
   - dx
 x-okfit-integrity:
   generated:
-    body: 6d58d895675d8dbb
+    body: b9a6ccaef0ff38a1
 ---
 
 # CLI output, audience and exit codes
@@ -90,8 +90,8 @@ and unevaluated sections at `1` and its usage errors (`--check` with
 | code | when |
 | --- | --- |
 | `0` | success, including `--help`, `--version`, `--check` in sync, and closing an interactive screen with Esc (`cancelled; nothing written`) |
-| `1` | `--check` found drift (for `sync`, a failing or unevaluated section), or any failure that is not a usage error or an interrupt (missing config, registry resolution, unsatisfiable range) |
-| `64` | usage error: an unknown flag (including the retired `--json`), a bad `--format` value, a missing argument, more than one audience flag, `sync --check --local`, a missing or invalid `sync` block, `--format json` without `--check`/`--yes`/`--dry-run` or with `--preview` |
+| `1` | `--check` found drift (for `sync`, a failing or unevaluated section; never a locked family member, which `upgrade --check` reports as informational), or any failure that is not a usage error or an interrupt (missing config, registry resolution, unsatisfiable range) |
+| `64` | usage error: an unknown flag (including the retired `--json`), a bad `--format` value, a missing argument, more than one audience flag, `sync --check --local`, a missing or invalid `sync` block, `--format json` without `--check`/`--yes`/`--dry-run` or with `--preview`, an `upgrade --family` naming no declared family or used while a catalog's `families` cannot be read statically |
 | `130` | the user interrupted an interactive screen with Ctrl-C; nothing was written |
 
 The `preview` explorer is read-only, so closing it any way exits `0`. These

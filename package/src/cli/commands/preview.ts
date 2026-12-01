@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import type { Document } from "@effected/cli-kit";
-import { CliDoc, CliInteractive } from "@effected/cli-kit";
+import { CliDoc, CliInteractive, Fmt } from "@effected/cli-kit";
 import { CliUi } from "@effected/cli-kit/ui";
 import { Data, Effect, Option } from "effect";
 import { Argument, Command } from "effect/cli";
@@ -41,12 +41,18 @@ export function runPreviewViews(opts: { configFile: string; workspacePath: strin
 		);
 		const managed: Record<string, unknown> = {};
 		for (const [k, v] of Object.entries(base)) if (WORKSPACE_FIELDS.has(k)) managed[k] = v;
-		return buildPreviewViews({
-			managed,
-			...(localCfg ? { local: localCfg } : {}),
-			parsed,
-			manifest,
-			rootName: resolveRootName({ dir: dirname(path) }),
+		// The desugar of `local` and the file throws on a second-form conflict
+		// (e.g. `catalog` beside `catalogs.default`); report it, never a defect.
+		return yield* Effect.try({
+			try: () =>
+				buildPreviewViews({
+					managed,
+					...(localCfg ? { local: localCfg } : {}),
+					parsed,
+					manifest,
+					rootName: resolveRootName({ dir: dirname(path) }),
+				}),
+			catch: (e) => new PreviewError({ message: Fmt.errorText(e) }),
 		});
 	});
 }

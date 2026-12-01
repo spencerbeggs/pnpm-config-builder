@@ -10,9 +10,8 @@ export default defineConfig({
 				effect: {
 					packages: {
 						"@effect/ai-anthropic": {
-							range: "^4.0.0-beta.98",
-							peer: "^4.0.0-beta.98",
-							strategy: "lock",
+							dependency: "^4.0.0-beta.98",
+							peer: { value: "^4.0.0-beta.98", strategy: "lock" },
 						},
 					},
 				},

@@ -22,7 +22,7 @@ export interface RejectedEdit {
  * or an unparseable range yields `true`. Validation is a safety net against
  * ranges we DERIVED wrongly, not a gate on the author's own hand-written
  * ranges, and rejecting everything the moment the registry is unreachable would
- * break offline peer materialization.
+ * break an offline peer resync.
  *
  * @internal
  */

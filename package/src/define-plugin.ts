@@ -1,7 +1,6 @@
 import type { PnpmSettingType } from "@effected/pnpm/settings";
 import type { CatalogDeclaration } from "./catalogs.js";
 import type { AllowedVersionsFromCatalogs } from "./plugin/allowed-versions.js";
-import type { OverridesFromCatalogs } from "./plugin/overrides-from-catalogs.js";
 import type { Enforcement } from "./runtime/types.js";
 
 /**
@@ -29,37 +28,53 @@ export interface LocalDirective<T> {
 }
 
 /**
- * The `sync` block: how `rolldown-pnpm-config sync` keeps one of the plugin's
- * own catalogs in step with the workspace packages it ships beside (the
- * members), moving each member's catalog entry to the version that member's
- * next release will publish. Read statically by the CLI; the build and the
- * shipped pnpmfile ignore it.
+ * Which workspace packages one sync pair owns.
  *
  * @public
  */
-export interface SyncConfig {
-	/** The catalog that names the members; sync moves its entries to the members' next release versions. */
+export interface SyncMembers {
+	/**
+	 * Glob over package names selecting the members, e.g. `"@effected/*"`.
+	 * Must be non-empty and match at least one workspace package, or the
+	 * membership check fails rather than passing on an empty set.
+	 */
+	readonly scope: string;
+	/**
+	 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
+	 * package names, narrowing which workspace packages are discovered. Omitted,
+	 * every workspace package in the scope is considered.
+	 */
+	readonly packages?: readonly string[];
+	/** Package names or globs over package names left out of the scope. */
+	readonly exclude?: readonly string[];
+}
+
+/**
+ * One sync pair: a catalog and the workspace packages whose entries in it
+ * `sync` moves to their next release versions.
+ *
+ * @public
+ */
+export interface SyncPairConfig {
+	/** The catalog that names the members; `"default"` names the default catalog. */
 	readonly catalog: string;
-	/** Which workspace packages are synced. */
-	readonly members: {
-		/**
-		 * Glob over package names selecting the members, e.g. `"@effected/*"`.
-		 * Must be non-empty and match at least one workspace package, or the
-		 * membership check fails rather than passing on an empty set.
-		 */
-		readonly scope: string;
-		/**
-		 * Globs over workspace-relative package paths (e.g. `"packages/*"`), not
-		 * package names, narrowing which workspace packages are discovered. Omitted,
-		 * every workspace package in the scope is considered.
-		 */
-		readonly packages?: readonly string[];
-		/** Package names or globs over package names left out of the scope. */
-		readonly exclude?: readonly string[];
-	};
+	/** Which workspace packages are synced into `catalog`. */
+	readonly members: SyncMembers;
+}
+
+/**
+ * The settings every sync pair shares: one running list, one commit message,
+ * one floors switch and one `--local` check.
+ *
+ * @public
+ */
+export interface SyncShared {
 	/** The running-list changeset (default `.changeset/catalog-sync.md`, bump `patch`). */
 	readonly changeset?: { readonly path?: string; readonly bump?: "patch" | "minor" };
-	/** The commit message (scope defaults to the catalog name; file `.changeset/catalog-sync.commit.txt`). */
+	/**
+	 * The commit message (file `.changeset/catalog-sync.commit.txt`). The scope
+	 * defaults to the catalog name with one pair, and is required with more.
+	 */
 	readonly commit?: { readonly scope?: string; readonly messagePath?: string };
 	/**
 	 * Manage the breaking-floor changesets (`.changeset/breaking-floor-*.md`)
@@ -71,10 +86,42 @@ export interface SyncConfig {
 	/**
 	 * The `--local` check: the built pnpmfile (default `dist/prod/npm/pkg/pnpmfile.mjs`)
 	 * and the catalogs to compare with `pnpm-workspace.yaml` (default: every
-	 * served catalog except the sync catalog and its `:peers` twin).
+	 * served catalog except each synced catalog and its `:peers` and `:exact`
+	 * twins).
 	 */
 	readonly local?: { readonly pnpmfile?: string; readonly catalogs?: readonly string[] };
 }
+
+/**
+ * The `sync` block: how `rolldown-pnpm-config sync` keeps the plugin's own
+ * catalogs in step with the workspace packages it ships beside (the members),
+ * moving each member's `source: "workspace"` entry to the version that
+ * member's next release will publish. Read statically by the CLI, and by the
+ * build only to refuse a workspace entry no pair owns; never shipped.
+ *
+ * @remarks
+ * `catalogs` lists the pairs. `catalog` with `members` is shorthand for a
+ * one-pair list, and setting both forms fails. A package matching two pairs'
+ * scopes fails the membership check.
+ *
+ * @public
+ */
+export type SyncConfig = SyncShared &
+	(
+		| {
+				/** The sync pairs, one per catalog. */
+				readonly catalogs: readonly [SyncPairConfig, ...SyncPairConfig[]];
+				readonly catalog?: never;
+				readonly members?: never;
+		  }
+		| {
+				/** Shorthand for a one-pair `catalogs`: the catalog that names the members. */
+				readonly catalog: string;
+				/** Shorthand for a one-pair `catalogs`: which workspace packages are synced. */
+				readonly members: SyncMembers;
+				readonly catalogs?: never;
+		  }
+	);
 
 /**
  * The declarative plugin configuration.
@@ -90,7 +137,11 @@ export interface PluginConfig {
 	 * @public
 	 */
 	readonly name: string;
-	/** The catalogs to inject into pnpm config, keyed by catalog name. */
+	/**
+	 * The catalogs to inject into pnpm config, keyed by catalog name. Each entry
+	 * is a dependency string or `{ dependency, peer, source, exact }`; `range`,
+	 * an entry-level `strategy` and `source: "registry"` fail the build.
+	 */
 	readonly catalogs: Record<string, CatalogDeclaration>;
 	/**
 	 * Configuration for `rolldown-pnpm-config sync`. Read statically by the CLI;
@@ -113,7 +164,7 @@ export interface PluginConfig {
 		 */
 		readonly localPatchesDir?: string;
 	} & {
-		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "overridesFromCatalogs" | "sync">]?:
+		readonly [K in Exclude<keyof PluginConfig, "name" | "local" | "sync">]?:
 			| PluginConfig[K]
 			| LocalDirective<PluginConfig[K]>;
 	};
@@ -157,16 +208,15 @@ export interface PluginConfig {
 	 * are the consumer's when set.
 	 */
 	readonly audit?: FieldInput<PnpmSettingType<"audit">>;
-	/** Security version overrides, keyed by package selector. */
-	readonly overrides?: FieldInput<Record<string, string>>;
 	/**
-	 * Derive `overrides` from a catalog (or several), pinning every member of a
-	 * release family to its exact catalog version across the whole consumer
-	 * graph. Resolved and merged under `overrides` at build time, so the
-	 * pnpmfile, `export` and `preview` all carry the result; an authored
-	 * `overrides` entry wins on a selector clash. Not a pnpm field itself.
+	 * Security version overrides, keyed by package selector. Also accepts pnpm
+	 * 12's nested form, `{ rules, unused? }`: `rules` ships as `overrides` and
+	 * `unused` as `warnUnusedOverrides`. A catalog family's owner-scoped pins
+	 * merge in beneath these, and an authored selector wins on a clash.
 	 */
-	readonly overridesFromCatalogs?: OverridesFromCatalogs | readonly OverridesFromCatalogs[];
+	readonly overrides?: FieldInput<PnpmSettingType<"overrides">>;
+	/** Whether pnpm warns about overrides no dependency matches; also written as `overrides.unused`. */
+	readonly warnUnusedOverrides?: FieldInput<PnpmSettingType<"warnUnusedOverrides">>;
 	/** Peer dependency rules: allowed versions plus ignore/allow-any lists. */
 	readonly peerDependencyRules?: FieldInput<{
 		readonly allowedVersions?: Record<string, string>;
@@ -198,8 +248,14 @@ export interface PluginConfig {
 	 * the managed one; the other keys are the consumer's when set.
 	 */
 	readonly update?: FieldInput<PnpmSettingType<"update">>;
-	/** Default version catalog entries merged as a single `default` catalog. */
-	readonly catalog?: FieldInput<PnpmSettingType<"catalog">>;
+	/**
+	 * The default version catalog. Ships as `catalogs.default`, checked for
+	 * divergence and discovered by `upgrade`: pnpm 12's nested form with
+	 * `entries`, `mode`, `defaultSaveTarget` and `unused` keys is also
+	 * accepted. It takes no `{ value, enforcement }` wrapper, and `:exact`,
+	 * `:peers` and `families` need `catalogs.default`.
+	 */
+	readonly catalog?: PnpmSettingType<"catalog">;
 	/** Whether any resolution fails when a package violates minimum-release-age. */
 	readonly minimumReleaseAgeStrict?: FieldInput<PnpmSettingType<"minimumReleaseAgeStrict">>;
 	/** Whether to skip the release-age check when publish-time metadata is absent. */
@@ -321,6 +377,10 @@ export interface PluginConfig {
 	readonly nodeDownloadMirrors?: FieldInput<PnpmSettingType<"nodeDownloadMirrors">>;
 	/** Controls how dependencies are resolved against entries defined in the catalogs field. */
 	readonly catalogMode?: FieldInput<PnpmSettingType<"catalogMode">>;
+	/** Whether pnpm prunes catalog entries no project uses; also written as `catalog.unused`. */
+	readonly catalogPrune?: FieldInput<PnpmSettingType<"catalogPrune">>;
+	/** The catalog a newly saved dependency goes into; also written as `catalog.defaultSaveTarget`. */
+	readonly saveCatalogName?: FieldInput<PnpmSettingType<"saveCatalogName">>;
 	/** Whether pnpm removes catalog entries that are not used by any project in the workspace. */
 	readonly cleanupUnusedCatalogs?: FieldInput<PnpmSettingType<"cleanupUnusedCatalogs">>;
 	/** Whether workspace packages are linked from the workspace, not downloaded from the registry. */

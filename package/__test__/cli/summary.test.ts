@@ -24,7 +24,6 @@ const item = (e: CatalogEntry, over: Partial<WalkItem> = {}): WalkItem => ({
 	candidates: [],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 	...over,
 });
@@ -68,20 +67,6 @@ describe("summaryDoc", () => {
 		expect(out).toContain("typescript");
 		expect(out).toContain("● ^5.9.3");
 		expect(out).toContain("1 to update");
-	});
-
-	it("reports a materialized peer on keep when strategy-without-peer", () => {
-		const e = entry({ strategy: "lock-minor" }); // no peer
-		const d: Decision = {
-			item: item(e, {
-				materializePeer: "^5.9.0",
-				candidates: [cand({ kind: "keep", range: "^5.9.0", version: "5.9.0", isMajor: false })],
-			}),
-			chosen: cand({ kind: "keep", range: "^5.9.0", version: "5.9.0", isMajor: false }),
-		};
-		const out = plainText(summaryDoc([d]));
-		expect(out).toContain("│ ^5.9.0");
-		expect(out).toContain("1 new peer");
 	});
 
 	it("renders resync and tallies keep+driftPeer as 1 resync, peer shown via the separator", () => {
@@ -169,5 +154,20 @@ describe("summaryDoc", () => {
 
 		expect(separatorColumns.length).toBeGreaterThan(1);
 		expect(new Set(separatorColumns).size).toBe(1);
+	});
+
+	it("says how many up-to-date rows the display filter hid", () => {
+		const text = plainText(
+			summaryDoc([], undefined, undefined, {
+				hidden: { upToDate: 4, workspace: 0, families: 0, members: 0 },
+				locked: [],
+			}),
+		);
+		expect(text).toContain("0 to update · 0 major · 0 resync · 4 up to date (hidden; --full shows them)");
+	});
+
+	it("keeps the tally byte-identical when nothing is hidden", () => {
+		expect(plainText(summaryDoc(decisions))).toContain("1 to update · 0 major · 0 resync · 0 up to date");
+		expect(plainText(summaryDoc(decisions))).not.toContain("hidden");
 	});
 });

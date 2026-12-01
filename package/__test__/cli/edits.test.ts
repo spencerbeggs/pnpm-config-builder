@@ -25,7 +25,6 @@ const item = (e: CatalogEntry, over: Partial<WalkItem> = {}): WalkItem => ({
 	candidates: [],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 	...over,
 });
@@ -50,26 +49,6 @@ describe("buildEdits", () => {
 		const d: Decision = { item: item(e, { driftPeer: "^1.1.0" }), chosen: cand({ kind: "keep", range: "^1.0.0" }) };
 		expect(buildEdits([d])).toEqual([
 			{ span: [10, 18], text: '"^1.1.0"', pkg: "x", versionKey: "x", kind: "peer", value: "^1.1.0" },
-		]);
-	});
-
-	it("inserts a new peer literal on upgrade when strategy is set but no peer exists", () => {
-		const e = entry({ rangeSpan: [10, 18], strategy: "lock-minor" }); // no peer
-		const d: Decision = { item: item(e), chosen: cand({ range: "^1.2.0", peerRange: "^1.2.0" }) };
-		expect(buildEdits([d])).toEqual([
-			{ span: [10, 18], text: '"^1.2.0"', pkg: "x", versionKey: "x", kind: "range", value: "^1.2.0" },
-			{ span: [18, 18], text: ', peer: "^1.2.0"', pkg: "x", versionKey: "x", kind: "peer", value: "^1.2.0" },
-		]);
-	});
-
-	it("inserts a new peer literal on keep via materializePeer when strategy is set but no peer exists", () => {
-		const e = entry({ rangeSpan: [10, 18], strategy: "lock-minor" }); // no peer
-		const d: Decision = {
-			item: item(e, { materializePeer: "^1.0.0" }),
-			chosen: cand({ kind: "keep", range: "^1.0.0" }),
-		};
-		expect(buildEdits([d])).toEqual([
-			{ span: [18, 18], text: ', peer: "^1.0.0"', pkg: "x", versionKey: "x", kind: "peer", value: "^1.0.0" },
 		]);
 	});
 
@@ -118,7 +97,6 @@ describe("buildEdits", () => {
 					candidates: [chosen],
 					upToDate: false,
 					driftPeer: null,
-					materializePeer: null,
 					peerWarning: null,
 				},
 				chosen,

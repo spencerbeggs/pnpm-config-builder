@@ -2,7 +2,7 @@
 type: Decision
 title: Export keeps the file's entries for union and map fields by default
 description: For fields whose strategy is arrayUnion, arrayRecordUnion, mapChildWins or sectionMerge, `export` keeps the entries already in `pnpm-workspace.yaml` instead of overwriting them, with the managed value winning on a shared map key; spotting an entry that has become unmanaged is left to the user.
-status: draft
+status: stable
 generated:
   by: okfit/claude-code
   at: 2026-11-29T04:24:38Z
@@ -21,6 +21,13 @@ tags:
 x-okfit-integrity:
   generated:
     body: fc22025404c37d5a
+  verified:
+    by: human:spencer
+    at: 2026-11-30T23:59:23Z
+    content: 4aa8cf1a50637daa
+verified:
+  - by: human:spencer
+    at: 2026-11-30T23:59:23Z
 ---
 
 # Export keeps the file's entries for union and map fields by default

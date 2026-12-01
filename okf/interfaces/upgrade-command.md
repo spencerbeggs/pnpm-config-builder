@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-09T22:52:22Z
+  at: 2026-12-01T00:27:45Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: 4344e6a61a6897ce
+    body: 68af0012dfe95b3a
 ---
 
 # upgrade command
@@ -36,12 +36,7 @@ message names them in the same order on every filesystem.[^upgrade-ts]
 Declared at `package/src/cli/commands/upgrade.ts:780-786`:
 
 - `--yes` / `-y` — resolve non-interactively, taking latest-in-range for
-  every entry (`runUpgrade`, invoked at `upgrade.ts:870-877`). Never
-  applies a major bump. A workspace-sourced entry (`source: "workspace"`)
-  is the one exception: it takes its sole non-keep candidate even when
-  that value falls outside the current range, because a 0.x caret
-  routinely excludes the workspace's own next minor
-  (`upgrade.ts:356-365`).[^upgrade-ts]
+  every npm entry (`runUpgrade`). Never applies a major bump.[^upgrade-ts]
 - `--dry-run` — runs the identical flow as an unflagged (or `--yes`) run
   — discover, resolve, plan, interop reconcile, validate, render the
   summary — and skips only the final file write; it is not a separate
@@ -59,11 +54,27 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
 - `--preview` — a non-interactive projection: discover → resolve → plan
   → take the default picks → print a colored summary → exit; no walk, no
   write (`runUpgradePreview`, `upgrade.ts:567-601`).[^upgrade-ts]
-- `--full` — includes up-to-date packages in the non-interactive
-  projection printed by `--preview` and by the non-TTY fallback
-  (`projectDecisions`, `upgrade.ts:534-564`). It has no effect on the
-  interactive table, which always shows every discovered row.[^upgrade-ts]
+- `--full` — includes up-to-date packages, workspace rows (dimmed,
+  `(workspace; sync moves it)`) and locked family rows (`▸ family: <name>
+  (N members, locked, K newer)`) in the non-interactive projection printed
+  by `--preview` and by the non-TTY fallback (`projectPreview`). It has no
+  effect on the interactive table, which always shows every discovered row.
+  Without `--full` those rows stay hidden, but the summary tally counts every
+  evaluated entry and marks the hidden counts `(hidden; --full shows them)`,
+  so `0 up to date` never means "nothing was evaluated". The JSON documents
+  are unchanged.[^upgrade-ts]
 - `--check` — a pure drift gate; see below.
+- `--family <name>` (repeatable) — also move the members of this locked
+  family under `--yes`, `--check` and `--dry-run`, and open its group in the
+  interactive table. Each member moves to its own newest version within its
+  breaking line: the major from 1.0, the minor for 0.x, never a prerelease
+  from a stable pin. A 0.0.x member never moves under `--family`, because
+  `^0.0.3` admits only `0.0.3`; move it interactively. Without it, `--yes` and `--check` skip every family
+  member. A name no family carries is a usage error (exit `64`) listing the
+  declared names; so is any `--family` when a catalog's `families`, or a
+  family's `members` or `exclude`, is not a literal list ("could not read
+  families statically"). See
+  [catalog families](../decisions/catalog-families.md).[^upgrade-ts]
 - `--format auto|json` — the kit's `CliFormat.flag`, default `auto` (the
   rendering the audience gets). `json` is machine-readable single-line JSON
   output; `validateFormatMode` rejects it unless combined with `--check`,
@@ -75,6 +86,18 @@ Whichever flags reach the final write, it is atomic: a temp file beside the
 config, then a rename over it. A symlinked config keeps its link and a file
 keeps its mode. The directory must be writable as well as the file, and a
 read-only config is refused with `Cannot write <file>`.[^upgrade-ts]
+
+## What `upgrade` moves
+
+`upgrade` owns npm entries. A `source: "workspace"` entry is `sync`'s:
+`--yes` and `--check` never move or report it, and the interactive table
+shows it read-only, with only its current version (`workspace; sync moves
+it`), and the cursor skips it. `upgrade` reads no pending changesets. A
+locked family member is moved only under `--family`; in the table a family
+is one group row, opened with space (or right) and closed with left, whose
+members are selectable only while it is open. Closing a group resets its
+members to keep. See
+[sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).[^upgrade-ts]
 
 ## Interactive default and non-interactive fallback
 
@@ -98,10 +121,8 @@ entering raw mode and hanging.[^upgrade-ts]
 pnpm-resolved release-age gates, and every version list `resolveGatedVersions`
 returns is filtered through it before `plan` or interop ever see it
 (`upgrade.ts:130-204`). This runs on every invocation regardless of flag.
-A workspace-sourced entry is exempt from the gate rather than blocked by
-it, since its version is unpublished and came from this repo's own
-manifests and pending changesets, not the registry
-(`upgrade.ts:161-168`).[^upgrade-ts]
+(A workspace-sourced entry, which only `sync` resolves, is exempt from the
+gate: its version is unpublished.)[^upgrade-ts]
 
 ## `--check` exit-code contract
 
@@ -113,20 +134,14 @@ is the contract:
 - `1` — a `--yes` run would rewrite something (a finding: the command
   succeeds and records the code with `CliExit.set`), **or** the run failed
   to resolve (`CheckFailedError` — a typo'd package name, a registry auth
-  failure, a peer-strategy warning, or a malformed pending changeset read
-  while resolving a workspace-sourced entry). Both share the single
+  failure, or a peer-strategy warning). Both share the single
   non-zero exit code, so the output must distinguish the two families.
 
-A malformed pending changeset fails `--check` even when nothing drifted:
-its bumps were dropped, so the workspace versions the check compared
-against may be stale, and an in-sync answer would be unfounded. `--yes`
-fails on it the same way, before writing anything, as it does on every
-other warning: unattended, it would write a range one release behind. Both
-fail through `runUpgrade`, so `--format json` reports it as `error.kind`
-`"changeset"`. It fails only when a workspace-sourced entry actually
-resolved; a catalog that reads nothing from the workspace is not affected.
-The interactive table, the non-interactive summary and `--preview` report
-the same file as a warning on stderr and carry on.
+A locked family member with a newer version, when `--family` does not name
+its family, is informational: it never counts as drift and never moves the
+exit code. The human report lists it under `Locked family members with a
+newer version (not drift)` with the `upgrade --yes --family <name>` command
+that would move it.
 
 Two distinguished output families:
 
@@ -137,9 +152,8 @@ Two distinguished output families:
   `Catalog check failed before drift could be evaluated (resolution
   error, not drift):`.
 
-Each drift row is annotated with its version source:
-`<catalog>.<pkg>  (workspace)` or `<catalog>.<pkg>  (registry)` — **two
-spaces** before the paren.[^upgrade-ts]
+Each drift row is annotated with its version source,
+`<catalog>.<pkg>  (npm)` — **two spaces** before the paren.[^upgrade-ts]
 
 ## `--format json`
 
@@ -148,9 +162,12 @@ anything else is a usage error (exit `64`, mapped by tag through
 `CliRuntime.main`'s `exitCodes`). stdout then carries exactly one
 single-line JSON document in every case, failure included (`{ "command",
 "inSync" | "applied", ..., "error": { "kind", "message" } }`, where `kind`
-is `"peer-strategy"`, `"changeset"`, `"catalog"` or `"resolution"`), printed by
+is `"peer-strategy"`, `"catalog"` or `"resolution"`), printed by
 `CliFormat.print` with `indent: 0`, and the human failure report goes to
-stderr. Under GitHub Actions a `##[` inside the document is written as the
+stderr. A drift or `changed` row is `{ catalog, pkg, from, to?, source,
+family? }`. Both documents carry a `locked` array, in the same row shape,
+only when a locked member has a newer version the run left alone; it never
+affects `inSync` or the exit code. Under GitHub Actions a `##[` inside the document is written as the
 JSON escape `#\u0023[`, which decodes to the same text.[^upgrade-ts]
 
 ## No `up` alias, no `-i`/`--interactive` flag

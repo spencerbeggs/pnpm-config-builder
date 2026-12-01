@@ -13,7 +13,7 @@ import type { CatalogEntry } from "./types.js";
  * GROUP-WISE by `interop.ts` from the resolved peerDependencies of the whole
  * catalog group. Deriving one per package here would fall through to the
  * lock-minor branch and report a bogus resync target, so interop entries are
- * excluded — parity with `materializePeer` in walk-plan.ts.
+ * excluded — parity with the peer-warning derivation in walk-plan.ts.
  *
  * @internal
  */

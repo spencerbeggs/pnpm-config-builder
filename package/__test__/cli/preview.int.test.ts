@@ -45,4 +45,13 @@ describe("runPreviewViews", () => {
 			expect(sim).not.toMatch(/^[-+~] /m);
 		}).pipe(provideNodeFs),
 	);
+
+	it.effect("fails with PreviewError on a second-form conflict in the workspace file", () =>
+		Effect.gen(function* () {
+			const { configFile, workspacePath } = setup("catalog:\n  a: 1.0.0\ncatalogs:\n  default:\n    a: 1.0.0\n");
+			const error = yield* Effect.flip(runPreviewViews({ configFile, workspacePath }));
+			expect(error._tag).toBe("PreviewError");
+			expect(error.message).toContain("catalog and catalogs.default");
+		}).pipe(provideNodeFs),
+	);
 });

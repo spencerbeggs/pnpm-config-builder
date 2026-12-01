@@ -105,6 +105,9 @@ export const FIELD_REGISTRY = {
 	nodeVersion: { strategy: "scalar", enforcement: "absent" },
 	nodeDownloadMirrors: { strategy: "mapChildWins", enforcement: "absent" },
 	catalogMode: { strategy: "scalar", enforcement: "absent" },
+	catalogPrune: { strategy: "scalar", enforcement: "absent" },
+	saveCatalogName: { strategy: "scalar", enforcement: "absent" },
+	warnUnusedOverrides: { strategy: "scalar", enforcement: "absent" },
 	cleanupUnusedCatalogs: { strategy: "scalar", enforcement: "absent" },
 	linkWorkspacePackages: { strategy: "scalar", enforcement: "absent" },
 	preferWorkspacePackages: { strategy: "scalar", enforcement: "absent" },
@@ -167,5 +170,5 @@ export const FIELD_SCHEMAS: Readonly<Record<ManagedField, Schema.Codec<unknown, 
  * @internal
  */
 export const WORKSPACE_FIELDS: ReadonlySet<string> = new Set(
-	MANAGED_FIELDS.filter((field) => PnpmSettingsCatalog.entries[field].locations.includes("workspace")),
+	MANAGED_FIELDS.filter(PnpmSettingsCatalog.isWorkspaceFileSetting),
 );

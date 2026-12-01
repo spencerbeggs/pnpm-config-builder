@@ -71,9 +71,11 @@ function moveText(move: CatalogMove): string {
  *
  * @remarks
  * Names every package and both of its ranges: consumers take their ranges from
- * the catalog, so which packages moved and to what IS the release note. With no
- * moves the body falls back to a one-line statement naming `catalog`. The text
- * format is byte-compatible with the scripts this ports.
+ * the catalog, so which packages moved and to what IS the release note. Moves
+ * are grouped under one heading per catalog, so a catalog with no moves has
+ * none. With no moves at all the body falls back to a one-line statement naming
+ * every synced catalog in `catalogs`. The text format is byte-compatible with
+ * the scripts this ports.
  *
  * @internal
  */
@@ -81,11 +83,14 @@ export function renderChangeset(
 	pluginName: string,
 	bump: "patch" | "minor",
 	moves: readonly CatalogMove[],
-	catalog: string,
+	catalogs: readonly string[],
 ): Result.Result<string, ChangesetRenderError> {
+	const names = catalogs.map((name) => `\`${name}\``);
+	const synced =
+		names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)} catalogs` : `${names[0] ?? ""} catalog`;
 	const body =
 		moves.length === 0
-			? `- Synced the \`${catalog}\` catalog to the current release versions`
+			? `- Synced the ${synced} to the current release versions`
 			: byCatalog(moves)
 					.map(([name, group]) => {
 						const lines = group.map((move) => `- \`${move.pkg}\` ${moveText(move)}`);

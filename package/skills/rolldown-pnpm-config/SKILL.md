@@ -16,14 +16,24 @@ plugin's config in place (`upgrade`, `sync`), writes the repository's own
 
 - Keep the `catalogs` literal inline in the `PnpmConfigPlugin({...})` call.
   The CLI reads and rewrites it statically; never hoist, spread or compute it.
+- The default catalog is `catalogs.default` or the nested/flat `catalog`
+  setting, never both; `overrides` also has a nested `{ rules, unused }` form.
+  See [references/options.md](references/options.md).
 - Dependencies use `catalog:<name>`; peers use `catalog:<name>:peers`.
 - Never run `pnpm:up` or `pnpm:export` (or `upgrade` / `export` without
   `--dry-run`). They are the user's; tell the user which to run.
 - Never put the plugin package in any catalog it serves.
 - A config dependency installs without its dependencies. Bundle every
   import of the pnpmfile and never declare one as a dependency.
-- Never edit a `sync.catalog` range or `.changeset/catalog-sync.md` by hand.
-  `sync` owns both.
+- Write each catalog entry as `{ dependency, peer?, source? }`, never the
+  old `range`, entry-level `strategy` or `source: "registry"`, which fail the
+  build.
+- `sync` moves `source: "workspace"` entries and `upgrade` moves npm
+  entries. Every workspace entry's catalog needs a pair in `sync.catalogs`,
+  or the build fails. Never edit a workspace entry's `dependency` or
+  `.changeset/catalog-sync.md` by hand.
+- A family member (`catalogs.<name>.families`) is locked: an exact version,
+  moved only by `upgrade --family <name>`, which is the user's to run.
 - Keep `private: true` in source; publishability is
   `publishConfig.access: "public"`.
 - A gate's exit 1 is not proof of drift. Read `evaluated` and each
@@ -36,7 +46,7 @@ Load the reference that matches the task. Each stands alone.
 | Reference | Load when |
 | --- | --- |
 | [references/wiring.md](references/wiring.md) | Adding the plugin to a repository: package layout, `effected.toml`, scripts and root aliases, every `sync` block field and default, the workflow and pre-push shapes |
-| [references/catalogs.md](references/catalogs.md) | Adding or editing catalog entries, choosing a specifier, adding imports to the plugin, or entries `export` keeps in `pnpm-workspace.yaml` (union and map fields) |
+| [references/catalogs.md](references/catalogs.md) | Adding or editing catalog entries or families, choosing a specifier, adding imports to the plugin, or entries `export` keeps in `pnpm-workspace.yaml` (union and map fields) |
 | [references/options.md](references/options.md) | Writing or editing a plugin config, or looking up what a top-level key, `sync` field, value form, strategy or managed pnpm setting does |
 | [references/sync.md](references/sync.md) | Running `sync`, `sync --check` or `sync --local`, reading their text or JSON report, applying a remedy, or a red Catalog Sync check |
 

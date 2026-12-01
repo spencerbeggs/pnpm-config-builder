@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T03:41:48Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: bin
     resource: ../../package/src/cli/bin.ts
@@ -25,7 +25,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: 63bd84bd1cbe85e2
+    body: 7459849010d5297b
 ---
 
 # CLI
@@ -52,12 +52,18 @@ workspace-sourced catalog entries — through `upgrade` and write-mode `sync`
 ## What crosses the boundary
 
 `upgrade [file]` discovers catalog version literals in a
-`PnpmConfigPlugin(...)` call, resolves candidate versions (registry or, for
-`source: "workspace"` entries, the local workspace's next release
-versions), lets the author choose interactively or applies latest-in-range
-non-interactively, and rewrites the accepted edits' byte spans in place. It
-also owns all peer-range recomputation (`lock`, `lock-minor`, `interop`
-strategies) — the runtime engine never derives a peer range.
+`PnpmConfigPlugin(...)` call (each entry's `dependency` and a derived peer's
+`value`), resolves candidate versions from the registry, lets the author
+choose interactively or applies latest-in-range non-interactively, and
+rewrites the accepted edits' byte spans in place. It moves npm entries only:
+a `source: "workspace"` entry is a read-only row, and a locked family member
+moves only under `--family <name>` (see
+[upgrade command](../interfaces/upgrade-command.md) and
+[catalog families](../decisions/catalog-families.md)). The shared
+`runUpgrade` core takes the source it owns, so `sync` reuses it for
+workspace entries. The CLI owns all peer-range recomputation (`lock`,
+`lock-minor`, `interop` strategies) — the runtime engine never derives a
+peer range, and a hand-set string peer is never derived.
 
 `export [path]` runs `evaluatePluginConfig` → `freeze` → filters to
 `WORKSPACE_FIELDS` → applies `excludeByRepo` and per-field `local`
@@ -70,16 +76,19 @@ pipeline. For a field whose strategy is `arrayUnion` or `arrayRecordUnion`,
 `export` keeps the entries already in the file (see
 [export and preview commands](../interfaces/export-preview-commands.md)).
 
-`sync [config]` keeps the plugin's own catalog at the versions the next
-release publishes. It reads the `sync` block of the config statically, and in
-write mode reuses the `upgrade` pipeline in-process, scoped to
-`sync.catalog`, then repairs dependency ripples, merges a running-list
+`sync [config]` keeps the plugin's own catalogs at the versions the next
+release publishes. It reads the `sync` block of the config statically
+(`sync.catalogs` pairs, or the one-pair `sync.catalog` shorthand), and in
+write mode reuses the `upgrade` pipeline in-process over every pair's
+catalog, moving only `source: "workspace"` entries, then repairs dependency
+ripples of workspace entries, merges a running-list
 changeset and writes a commit-message file. `--check` is the read-only
 release gate and `--local` the offline push gate. The pipeline lives in
 `package/src/cli/sync/` (`config`, `membership`, `release-plan`, `ripples`,
 `running-list`, `commit-message`, `floors`, `local-gate`); the contract is in
 [sync command](../interfaces/sync-command.md) and the reasoning in
-[catalog sync in the CLI](../decisions/catalog-sync-in-the-cli.md).
+[catalog sync in the CLI](../decisions/catalog-sync-in-the-cli.md) and
+[sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).
 
 ## What lives inside
 
@@ -123,14 +132,14 @@ spawned. A configuration that cannot be read fails the run once, with its
 cause; a per-package failure is listed with its own cause. It reads
 pnpm's release-age settings through `@effected/pnpm`'s `PnpmSettings`. It is provided once in `main.ts`, at
 the edge, so a test drives the real command tree against a stub resolver.
-Pending changeset bumps are read by `@effected/changesets`'
-`PendingChangesets.readSettledSync`: a malformed changeset drops only its
-own bumps, and the valid ones still apply. Only a `.changeset/` directory
-that cannot be listed leaves every package at its current version. The
-workspace resolver hands the skipped files back to `upgrade`: `runUpgrade`
-(`--check`, `--yes`, `--format json`) fails on them with error kind
-`changeset` before writing, and every other path warns on stderr once per
-run. The release-age gate reads
+Pending changeset bumps are read, for `sync` only, by
+`@effected/changesets`' `PendingChangesets.readSettledSync`: a malformed
+changeset drops only its own bumps, and the valid ones still apply. Only a
+`.changeset/` directory that cannot be listed leaves every package at its
+current version. The workspace resolver hands the skipped files back to
+`runUpgrade`, which fails on them with error kind `changeset` before
+writing. `upgrade` resolves no workspace entry, so it reads no pending
+changesets. The release-age gate reads
 the time from Effect's `Clock`, never `Date.now()`.
 
 See [static-config-discovery](../decisions/static-config-discovery.md) and

@@ -14,6 +14,9 @@ import { syncCommand } from "../../../src/cli/commands/sync.js";
 import { WorkingDirectory } from "../../../src/cli/cwd.js";
 import { EXIT_CODES } from "../../../src/cli/exit-codes.js";
 import type { RegistryResolver } from "../../../src/cli/resolve.js";
+import { ResolveError } from "../../../src/cli/resolve.js";
+import type { WorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
+import { makeWorkspaceResolver } from "../../../src/cli/workspace-resolve.js";
 import { stubResolverLayer } from "./stub-resolver.js";
 
 /** The sync write fixture: `@x/a` has a minor changeset, `@x/b` depends on it. */
@@ -29,7 +32,11 @@ export interface SyncConfigOptions {
 	readonly withB?: boolean;
 	/** `@x/b`'s range and peer literal. */
 	readonly bRange?: string;
-	/** Resolve `@x/b` from the registry instead of the workspace. */
+	/**
+	 * Catalogue `@x/b` as an npm entry instead of a workspace one. The default
+	 * sync block then excludes it from the members: a publishable member
+	 * catalogued from npm is a membership finding.
+	 */
 	readonly bFromRegistry?: boolean;
 }
 
@@ -42,21 +49,88 @@ export function configSource(opts: SyncConfigOptions = {}): string {
 	const sync =
 		opts.sync === null
 			? ""
-			: (opts.sync ?? `sync: { catalog: "x", members: { scope: "@x/*" }, floors: ${opts.floors ?? false} },\n`);
+			: (opts.sync ??
+				`sync: { catalog: "x", members: { scope: "@x/*"${opts.bFromRegistry ? ', exclude: ["@x/b"]' : ""} }, floors: ${opts.floors ?? false} },\n`);
 	const b =
 		opts.withB === false
 			? ""
-			: `   "@x/b": { range: "${opts.bRange ?? "^1.0.0"}", peer: "${opts.bRange ?? "^1.0.0"}", strategy: "lock-minor"${opts.bFromRegistry ? "" : ', source: "workspace"'} },\n`;
+			: `   "@x/b": { dependency: "${opts.bRange ?? "^1.0.0"}", peer: { value: "${opts.bRange ?? "^1.0.0"}", strategy: "lock-minor" }${opts.bFromRegistry ? "" : ', source: "workspace"'} },\n`;
 	return `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@x/pnpm-plugin",
  ${sync} catalogs: {
   x: { packages: {
-   "@x/a": { range: "^0.23.1", source: "workspace" },
+   "@x/a": { dependency: "^0.23.1", source: "workspace" },
 ${b}  } },
  },
 });
 `;
+}
+
+/**
+ * The three-pair sync fixture: `@x/a` has a minor changeset and `@x/b` ripples
+ * from it (catalog `x`), `@y/c` has a patch changeset (catalog `y`), and `@z/d`
+ * has none (catalog `z`, a pair with nothing to move).
+ */
+export const PAIRS_FIXTURE = fileURLToPath(new URL("../fixtures/sync/write-pairs/", import.meta.url));
+
+/** Options for {@link pairsConfigSource}. */
+export interface PairsConfigOptions {
+	/**
+	 * Make `@y/c` and the npm `@rspress/core` beside it one interop group, so a
+	 * workspace entry reconciles against an npm peer sync never moves.
+	 */
+	readonly interop?: boolean;
+}
+
+/**
+ * The plugin config for {@link PAIRS_FIXTURE}: three sync pairs and a shared
+ * commit scope. Catalog `y` also holds `@rspress/core` from npm, which sync
+ * never moves.
+ */
+export function pairsConfigSource(opts: PairsConfigOptions = {}): string {
+	const interop = (value: string) => (opts.interop ? `, peer: { value: "${value}", strategy: "interop" }` : "");
+	return `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@x/pnpm-plugin",
+ sync: {
+  catalogs: [
+   { catalog: "x", members: { scope: "@x/*" } },
+   { catalog: "y", members: { scope: "@y/*" } },
+   { catalog: "z", members: { scope: "@z/*" } },
+  ],
+  commit: { scope: "plugin" },
+ },
+ catalogs: {
+  x: { packages: {
+   "@x/a": { dependency: "^0.23.1", source: "workspace" },
+   "@x/b": { dependency: "^1.0.0", peer: { value: "^1.0.0", strategy: "lock-minor" }, source: "workspace" },
+  } },
+  y: { packages: {
+   "@y/c": { dependency: "^2.0.0"${interop("^2.0.0")}, source: "workspace" },
+   "@rspress/core": { dependency: "^2.0.0"${interop("^2.0.0")} },
+  } },
+  z: { packages: {
+   "@z/d": { dependency: "^1.0.0", source: "workspace" },
+  } },
+ },
+});
+`;
+}
+
+/**
+ * The fixture's workspace resolver, except that reading `pkg` fails as a
+ * resolver error: a failure on the path `sync` owns, for a real member.
+ */
+export function failingWorkspaceResolver(root: string, pkg: string): WorkspaceResolver {
+	const base = makeWorkspaceResolver(root);
+	return {
+		...base,
+		versions: (name) =>
+			name === pkg
+				? Effect.fail(new ResolveError({ pkg, message: `cannot read ${pkg} from the workspace` }))
+				: base.versions(name),
+	};
 }
 
 /** A scratch copy of `fixture` with `source` as the plugin config; returns the workspace root. */

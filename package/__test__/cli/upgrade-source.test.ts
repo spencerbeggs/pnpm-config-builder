@@ -4,12 +4,10 @@ import { ReleaseAgeGate } from "@effected/pnpm";
 import { Effect } from "effect";
 import { projectDecisions, resolveGatedVersions } from "../../src/cli/commands/upgrade.js";
 import { discoverCatalogEntries } from "../../src/cli/discover.js";
-import { summaryDoc } from "../../src/cli/summary.js";
 import type { CatalogEntry } from "../../src/cli/types.js";
 import { versionKeyOf } from "../../src/cli/version-key.js";
 import { buildWalkItems } from "../../src/cli/walk-plan.js";
 import { makeWorkspaceResolver } from "../../src/cli/workspace-resolve.js";
-import { plainText } from "./utils/doc.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/workspace-next/", import.meta.url));
 
@@ -31,7 +29,7 @@ function trackingRegistry() {
 	};
 }
 
-function entry(pkg: string, range: string, source?: "registry" | "workspace", catalog = "effected"): CatalogEntry {
+function entry(pkg: string, range: string, source?: "npm" | "workspace", catalog = "effected"): CatalogEntry {
 	return {
 		catalog,
 		pkg,
@@ -145,22 +143,14 @@ describe("source routing in resolveGatedVersions", () => {
 	);
 });
 
-describe("projectDecisions parity with runUpgrade for workspace entries", () => {
-	it.effect("picks the workspace sole non-keep candidate so --preview matches what --yes writes", () =>
+describe("projectDecisions for workspace entries", () => {
+	it.effect("projects nothing for a workspace entry: upgrade never moves it, sync does", () =>
 		Effect.gen(function* () {
-			// runUpgrade applies the sole non-keep candidate for a workspace entry even
-			// when the next version falls outside the current range (^0.2.0 does not
-			// contain 0.3.0 for a 0.x caret). The projection behind --preview and the
-			// non-interactive terminal fallback must make the SAME pick — otherwise a
-			// pending workspace bump renders as unchanged while --yes writes it.
+			// The projection behind --preview and the non-interactive fallback must
+			// match --yes, which leaves workspace entries to sync.
 			const e = entry("@fix/bumped", "^0.2.0", "workspace");
 			const items = yield* buildWalkItems([e], new Map([[versionKeyOf(e), ["0.3.0"]]]));
-			const decisions = projectDecisions(items, false);
-			expect(decisions).toHaveLength(1);
-			expect(decisions[0]?.chosen.kind).not.toBe("keep");
-			expect(decisions[0]?.chosen.range).toBe("^0.3.0");
-			// The rendered preview shows the bump, not an unchanged row.
-			expect(plainText(summaryDoc(decisions))).toContain("^0.3.0");
+			expect(projectDecisions(items, false)).toEqual([]);
 		}),
 	);
 
@@ -181,8 +171,8 @@ export default PnpmConfigPlugin({
 	catalogs: {
 		effected: {
 			packages: {
-				"@fix/bumped": { range: "^0.2.0", peer: "^0.2.0", strategy: "lock-minor", source: "workspace" },
-				"@fix/other": { range: "^0.1.0" },
+				"@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0", strategy: "lock-minor" }, source: "workspace" },
+				"@fix/other": { dependency: "^0.1.0" },
 			},
 		},
 	},
@@ -203,7 +193,7 @@ export default PnpmConfigPlugin({
 	catalogs: {
 		onUpdate: () => {},
 		broken: {},
-		effected: { packages: { "@fix/bumped": { range: "^0.2.0", source: "workspace" } } },
+		effected: { packages: { "@fix/bumped": { dependency: "^0.2.0", source: "workspace" } } },
 	},
 });
 `;

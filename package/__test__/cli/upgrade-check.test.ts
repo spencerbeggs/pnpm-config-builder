@@ -18,7 +18,7 @@ export const plugin = PnpmConfigPlugin({
  catalogs: {
   effected: {
    packages: {
-    "@fix/bumped": { range: "${range}", peer: "${peer}", strategy: "lock-minor", source: "workspace" },
+    "@fix/bumped": { dependency: "${range}", peer: { value: "${peer}", strategy: "lock-minor" }, source: "workspace" },
    },
   },
  },
@@ -27,16 +27,22 @@ export const plugin = PnpmConfigPlugin({
 
 const registry = makeStubResolver({ versions: {} });
 
-describe("workspace-sourced entries on the non-interactive path", () => {
+// `owns: "workspace"` is sync's route: upgrade itself never moves these entries.
+describe("workspace-sourced entries on the non-interactive path (owns: workspace)", () => {
 	it.effect("applies the workspace next version even when it falls outside the caret range", () =>
 		Effect.gen(function* () {
 			// ^0.2.0 does NOT contain 0.3.0 (0.x caret) — a registry entry would be
 			// held to in-range-only, but a workspace entry tracks the workspace.
 			const file = writeTmpConfig(config("^0.2.0", "^0.2.0"));
-			const out = yield* runUpgrade({ file, resolver: registry, workspaceResolver: makeWorkspaceResolver(FIXTURE) });
+			const out = yield* runUpgrade({
+				file,
+				resolver: registry,
+				workspaceResolver: makeWorkspaceResolver(FIXTURE),
+				owns: "workspace",
+			});
 			const result = readFileSync(file, "utf8");
-			expect(result).toContain('range: "^0.3.0"');
-			expect(result).toContain('peer: "^0.3.0"');
+			expect(result).toContain('dependency: "^0.3.0"');
+			expect(result).toContain('peer: { value: "^0.3.0"');
 			expect(out.changed).toEqual([
 				{
 					name: "effected.@fix/bumped",
@@ -58,6 +64,7 @@ describe("workspace-sourced entries on the non-interactive path", () => {
 				file,
 				resolver: registry,
 				workspaceResolver: makeWorkspaceResolver(FIXTURE),
+				owns: "workspace",
 				dryRun: true,
 			});
 			expect(readFileSync(file, "utf8")).toBe(before);
@@ -82,6 +89,7 @@ describe("workspace-sourced entries on the non-interactive path", () => {
 				file,
 				resolver: registry,
 				workspaceResolver: makeWorkspaceResolver(FIXTURE),
+				owns: "workspace",
 				dryRun: true,
 			});
 			expect(readFileSync(file, "utf8")).toBe(before);
@@ -96,11 +104,11 @@ describe("checkOutcome", () => {
 		// rows track the workspace and which track the registry.
 		const out = checkOutcome([
 			{ name: "effected.@fix/bumped", catalog: "effected", pkg: "@fix/bumped", from: "^0.2.0", source: "workspace" },
-			{ name: "silk.typescript", catalog: "silk", pkg: "typescript", from: "^5.9.0", source: "registry" },
+			{ name: "silk.typescript", catalog: "silk", pkg: "typescript", from: "^5.9.0", source: "npm" },
 		]);
 		expect(out.exitCode).toBe(1);
 		expect(plainText(out.doc)).toContain("  effected.@fix/bumped  (workspace)");
-		expect(plainText(out.doc)).toContain("  silk.typescript  (registry)");
+		expect(plainText(out.doc)).toContain("  silk.typescript  (npm)");
 	});
 
 	it("exits 0 when nothing drifted", () => {

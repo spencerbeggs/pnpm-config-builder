@@ -7,7 +7,7 @@ resource: ../../package/src/define-plugin.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-29T04:24:38Z
+  at: 2026-11-30T23:24:43Z
 sources:
   - id: define-plugin-ts
     resource: ../../package/src/define-plugin.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: bebfb592a7beffa4
+    body: cbe3897946b037a6
 ---
 
 # LocalDirective
@@ -34,8 +34,7 @@ interface LocalDirective<T> {
 
 Every key is optional.[^define-plugin-ts] The `local` field of
 `PluginConfig` accepts, per key, either a raw value or a `LocalDirective`
-wrapping one, for every config key except `name`, `local`,
-`overridesFromCatalogs` and `sync`, plus the plugin-only
+wrapping one, for every config key except `name`, `local` and `sync`, plus the plugin-only
 `localPatchesDir`.[^define-plugin-ts] `export` applies only the keys that
 are managed workspace settings; the rest never reach
 `pnpm-workspace.yaml` (see
@@ -81,6 +80,15 @@ Further steps follow:
   `strategy: "difference"` the named keys are removed from file merged with
   managed, so a removed key does not come back from the file; with nothing
   managed and nothing in the file the field stays absent.
+- **`local.catalog` acts on the default catalog.** `catalog` is folded into
+  `catalogs.default`, so `effectiveManaged` applies `local.catalog` there
+  after `local.catalogs`, with the map-field results: a bare value replaces
+  the managed default catalog, `union`/`merge` lays its packages over it,
+  `difference` removes the listed packages from managed-plus-file, `rewrite`
+  writes the managed catalog alone, and the file's own entries are otherwise
+  kept under the result. A `local.catalogs` that also names `default` (a key
+  of its value, or an element of a difference list) beside `local.catalog`
+  fails naming both keys.
 - **`preserve`** (`overrides` field only, applied last) copies back any
   entry from the existing file's `overrides` whose value string starts with
   `<proto>:` for a proto in the preserve list. It defaults to

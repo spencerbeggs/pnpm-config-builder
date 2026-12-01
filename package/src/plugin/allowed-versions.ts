@@ -1,7 +1,7 @@
 import { VersionSpecifier } from "@effected/semver";
 import { Predicate, Result } from "effect";
 import type { CatalogDeclaration } from "../catalogs.js";
-import { rangeOf } from "../catalogs.js";
+import { dependencyOf } from "../catalogs.js";
 import { bareVersion } from "../semver-util.js";
 
 /**
@@ -57,11 +57,11 @@ function deriveOne(
 	if (peerSpec === undefined) {
 		throw new Error(`allowedVersionsFromCatalogs: peer "${peer}" is not in catalog "${catalog}"`);
 	}
-	const value = applyPrefix(rangeOf(peerSpec), prefix);
+	const value = applyPrefix(dependencyOf(peerSpec), prefix);
 	const table: Record<string, string> = {};
 	for (const [name, spec] of Object.entries(decl.packages)) {
 		if (name === peer) continue;
-		const range = rangeOf(spec);
+		const range = dependencyOf(spec);
 		// The qualifier must be exact to match the specific pinned parent instance;
 		// a range cannot qualify one exactly, and widening would recreate the masking
 		// risk — so non-exact entries are skipped, never widened.

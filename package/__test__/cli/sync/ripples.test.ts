@@ -5,7 +5,7 @@ import { applyEdits } from "../../../src/cli/rewrite.js";
 import { rippleEdits, rippleMismatches } from "../../../src/cli/sync/ripples.js";
 import type { CatalogEntry } from "../../../src/cli/types.js";
 
-const SOURCE = `export const c = { packages: { "@x/a": { range: "^0.4.5", peer: "^0.4.0", source: "workspace" }, "@x/b": { range: "^1.0.0" } } };\n`;
+const SOURCE = `export const c = { packages: { "@x/a": { dependency: "^0.4.5", peer: "^0.4.0", source: "workspace" }, "@x/b": { dependency: "^1.0.0" } } };\n`;
 
 /** A catalog entry for `@x/a` whose spans point into SOURCE. */
 function entryA(over: Partial<CatalogEntry> = {}): CatalogEntry {
@@ -40,11 +40,15 @@ describe("rippleMismatches", () => {
 		}),
 	);
 
-	it.effect("floors the peer as lock-minor when the entry declares no strategy", () =>
+	// SOURCE's `@x/a` peer is the string "^0.4.0": hand-set, so never derived.
+	it.effect("keeps a hand-set string peer: only `peer: { value, strategy }` is derived", () =>
 		Effect.gen(function* () {
-			const { strategy: _strategy, ...noStrategy } = entryA();
-			const ripples = yield* rippleMismatches([noStrategy], new Map([["@x/a", "0.5.3"]]));
-			expect(ripples[0]?.peer).toBe("^0.5.0");
+			const { strategy: _strategy, ...handSet } = entryA();
+			const ripples = yield* rippleMismatches([handSet], new Map([["@x/a", "0.5.3"]]));
+			expect(ripples).toEqual([{ catalog: "x-y", pkg: "@x/a", from: "^0.4.5", to: "^0.5.3", peer: undefined }]);
+			const out = applyEdits(SOURCE, rippleEdits([handSet], ripples));
+			expect(out).toBe(SOURCE.replace('"^0.4.5"', '"^0.5.3"'));
+			expect(out).toContain('peer: "^0.4.0"');
 		}),
 	);
 
@@ -97,7 +101,7 @@ describe("rippleEdits", () => {
 			const out = applyEdits(SOURCE, rippleEdits(entries, ripples));
 			expect(out).toBe(SOURCE.replace('"^0.4.5"', '"^0.5.0"').replace('"^0.4.0"', '"^0.5.0"'));
 			expect(out).toContain('"@x/a": {');
-			expect(out).toContain('"@x/b": { range: "^1.0.0" }');
+			expect(out).toContain('"@x/b": { dependency: "^1.0.0" }');
 		}),
 	);
 

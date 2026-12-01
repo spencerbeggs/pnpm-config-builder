@@ -30,7 +30,6 @@ const changesets: WalkItem = {
 	candidates: [C("keep", "^3.0.0-next.8"), C("latest", "^3.0.0-next.9")],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 };
 const effect: WalkItem = {
@@ -38,7 +37,6 @@ const effect: WalkItem = {
 	candidates: [C("keep", "^3.21.4"), C("in-range", "^3.21.9"), C("latest", "^4.0.1")],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 };
 
@@ -49,7 +47,6 @@ const majorItem: WalkItem = {
 	candidates: [C("keep", "^18.3.1"), C("latest", "^19.2.0")],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 };
 
@@ -61,7 +58,6 @@ const peerItem: WalkItem = {
 	candidates: [C("keep", "^3.21.4"), C("in-range", "^3.21.9")],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 };
 
@@ -70,7 +66,6 @@ const oneCandidateItem: WalkItem = {
 	candidates: [C("keep", "0.139.0")],
 	upToDate: true,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: null,
 };
 
@@ -79,7 +74,6 @@ const warnItem: WalkItem = {
 	candidates: [C("keep", "^3.0.0"), C("in-range", "^3.1.0")],
 	upToDate: false,
 	driftPeer: null,
-	materializePeer: null,
 	peerWarning: { kind: "lock-minor-prerelease", message: "lock-minor cannot floor the prerelease" },
 };
 
@@ -123,7 +117,6 @@ describe("walk screen", () => {
 				candidates: [C("keep", "4.0.0-beta.99")],
 				upToDate: true,
 				driftPeer: null,
-				materializePeer: null,
 				peerWarning: null,
 			};
 			const upB: WalkItem = { ...upA, entry: entry("pkg-b", "effect") };
@@ -132,7 +125,6 @@ describe("walk screen", () => {
 				candidates: [C("keep", "^0.36.0"), C("in-range", "^0.37.0")],
 				upToDate: false,
 				driftPeer: null,
-				materializePeer: null,
 				peerWarning: null,
 			};
 			const frame = yield* frameOf(walk([upA, upB, act]));
@@ -262,7 +254,6 @@ describe("walk screen", () => {
 				candidates: [C("keep", "1.0.0")],
 				upToDate: true,
 				driftPeer: null,
-				materializePeer: null,
 				peerWarning: null,
 			};
 			const libItem: WalkItem = {
@@ -270,7 +261,6 @@ describe("walk screen", () => {
 				candidates: [C("keep", "0.96.0"), C("in-range", "0.97.0")],
 				upToDate: false,
 				driftPeer: null,
-				materializePeer: null,
 				peerWarning: null,
 			};
 			const [before, after] = yield* run(
@@ -308,7 +298,6 @@ describe("walk screen", () => {
 				candidates: [C("keep", v)],
 				upToDate: true,
 				driftPeer: null,
-				materializePeer: null,
 				peerWarning: null,
 			});
 			const items2 = [mk("app", "1.0.0"), mk("libA", "0.1.0"), mk("libB", "0.1.0"), mk("libC", "0.1.0")];
@@ -329,7 +318,6 @@ describe("walk screen", () => {
 					candidates: [C("keep", "^1.0.0"), C("in-range", "^1.1.0")],
 					upToDate: false,
 					driftPeer: null,
-					materializePeer: null,
 					peerWarning: null,
 				}),
 			);
@@ -362,6 +350,48 @@ describe("walk screen", () => {
 				.map((line) => line.indexOf("│"));
 			expect(separatorColumns.length).toBeGreaterThan(1);
 			expect(new Set(separatorColumns).size).toBe(1);
+		}),
+	);
+	it.effect("draws a workspace row read-only and a family as one group until it is opened", () =>
+		Effect.gen(function* () {
+			const workspace: WalkItem = {
+				entry: { ...entry("@x/own"), currentRange: "^0.2.0", source: "workspace" },
+				candidates: [C("keep", "^0.2.0")],
+				upToDate: true,
+				driftPeer: null,
+				peerWarning: null,
+				readOnly: true,
+			};
+			const member: WalkItem = {
+				...effect,
+				entry: { ...entry("effect"), currentRange: "4.1.7", family: "effect" },
+				candidates: [C("keep", "4.1.7"), C("in-range", "4.1.9")],
+			};
+			const screen = walk([changesets, workspace, member]);
+			const decisions = yield* run(
+				Effect.gen(function* () {
+					const h = yield* CliUiTest.render(screen);
+					const closed = yield* h.plainFrame;
+					expect(closed).toContain("@x/own");
+					expect(closed).toContain("(workspace; sync moves it)");
+					expect(closed).toContain("▸ family: effect");
+					expect(closed).not.toContain("○ 4.1.9");
+					// The key help may be cut at 80 columns; the header names the key itself.
+					expect(closed).toContain("space opens");
+					// down skips the read-only row onto the group; space opens it.
+					yield* h.press("down", "space");
+					const opened = yield* h.plainFrame;
+					expect(opened).toContain("▾ family: effect");
+					expect(opened).toContain("○ 4.1.9");
+					yield* h.press("down", "right", "enter");
+					return yield* h.result;
+				}),
+			);
+			expect(decisions.map((d) => [d.item.entry.pkg, d.chosen.kind])).toEqual([
+				["@changesets/cli", "keep"],
+				["@x/own", "keep"],
+				["effect", "in-range"],
+			]);
 		}),
 	);
 });

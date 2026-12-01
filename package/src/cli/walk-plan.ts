@@ -10,8 +10,9 @@ import type { WalkItem } from "./walk-types.js";
 /**
  * Build the interactive walk items: for each entry, its candidate list (from
  * planEntry against the resolved versions), an up-to-date flag (only the keep
- * candidate remains), any peer drift resync target, any peer to materialize,
- * and any strategy/prerelease incompatibility warning.
+ * candidate remains), any peer drift resync target, and any strategy/prerelease incompatibility warning.
+ * A workspace entry is a read-only row: `sync` moves it, so it gets only its
+ * keep candidate and no peer resync, whatever its versions say.
  *
  * @internal
  */
@@ -22,20 +23,22 @@ export function buildWalkItems(
 	return Effect.gen(function* () {
 		const items: WalkItem[] = [];
 		for (const entry of entries) {
+			if (entry.source === "workspace") {
+				const [keep] = yield* planEntry(entry, []);
+				items.push({ entry, candidates: [keep], upToDate: true, driftPeer: null, peerWarning: null, readOnly: true });
+				continue;
+			}
 			// Route-aware lookup: the maps from resolveGatedVersions key each
 			// (pkg × route) pair separately (see versionKeyOf).
 			const versions = versionsByPkg.get(versionKeyOf(entry)) ?? [];
 			const candidates = yield* planEntry(entry, [...versions]);
 			const driftPeer = yield* detectPeerDrift(entry);
 			let peerWarning: PeerWarning | null = null;
-			let materializePeer: string | null = null;
 			if (entry.strategy && entry.strategy !== "interop") {
-				const derived = yield* derivePeerRange(entry.currentRange, entry.strategy);
-				peerWarning = derived.warning;
-				if (!entry.peer) materializePeer = derived.range;
+				peerWarning = (yield* derivePeerRange(entry.currentRange, entry.strategy)).warning;
 			}
-			const upToDate = candidates.length === 1 && driftPeer === null && materializePeer === null;
-			items.push({ entry, candidates, upToDate, driftPeer, materializePeer, peerWarning });
+			const upToDate = candidates.length === 1 && driftPeer === null;
+			items.push({ entry, candidates, upToDate, driftPeer, peerWarning });
 		}
 		return items;
 	});

@@ -38,8 +38,11 @@ describe("freeze", () => {
 				catalogs: {
 					effect: {
 						packages: {
-							effect: { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
-							"@effect/platform-node": { range: "4.0.0-beta.99", peer: "4.0.0-beta.99", strategy: "lock" },
+							effect: { dependency: "4.0.0-beta.99", peer: { value: "4.0.0-beta.99", strategy: "lock" } },
+							"@effect/platform-node": {
+								dependency: "4.0.0-beta.99",
+								peer: { value: "4.0.0-beta.99", strategy: "lock" },
+							},
 						},
 					},
 				},
@@ -85,129 +88,140 @@ describe("freeze", () => {
 		}),
 	);
 
-	it.effect("derives overrides from a catalog directive and merges them under the authored overrides", () =>
+	it.effect("refuses overridesFromCatalogs, naming families as its replacement", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: { effect: { packages: { effect: "4.0.3" } } },
+					overridesFromCatalogs: { catalog: "effect" },
+				} as never),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/overridesFromCatalogs.*families/);
+		}),
+	);
+
+	it.effect("ships generated overrides under base.overrides, merged with the authored ones", () =>
 		Effect.gen(function* () {
 			const { base, manifest } = yield* freeze({
 				name: "@test/cfg",
 				catalogs: {
-					effect: {
-						packages: {
-							effect: { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-							"@effect/platform-node": { range: "^4.0.3", peer: "^4.0.0", strategy: "lock-minor" },
-							"@effect/tsgo": "0.51.1",
-						},
+					effected: {
+						packages: { effect: "4.1.7", "@effect/vitest": "4.1.7", "@effect/tsgo": "0.51.1" },
+						families: [
+							{ name: "effect", members: ["effect", "@effect/*"], exclude: ["@effect/tsgo"], owners: ["@effected/*"] },
+						],
 					},
 				},
-				overridesFromCatalogs: { catalog: "effect", exclude: ["@effect/tsgo"] },
 				overrides: { "tar@<1": ">=1" },
 			});
 			expect(base.overrides).toEqual({
-				"effect@^4.0.0": "4.0.3",
-				"@effect/platform-node@^4.0.0": "4.0.3",
+				"@effected/*>effect": "4.1.7",
+				"@effected/*>@effect/vitest": "4.1.7",
 				"tar@<1": ">=1",
 			});
-			// The directive is not a managed field: it leaves no trace in base or manifest.
-			expect(base).not.toHaveProperty("overridesFromCatalogs");
-			expect(manifest).not.toHaveProperty("overridesFromCatalogs");
+			// `families` is not a managed field: it leaves no trace in base or manifest.
+			expect(base).not.toHaveProperty("families");
 			expect(manifest.overrides).toEqual({ strategy: "overrides", enforcement: "warn" });
 		}),
 	);
 
-	it.effect("materializes overrides from the directive alone when none are authored", () =>
+	it.effect("materializes overrides from families alone when none are authored", () =>
 		Effect.gen(function* () {
 			const { base, manifest } = yield* freeze({
 				name: "@test/cfg",
-				catalogs: { effect: { packages: { effect: "4.0.3" } } },
-				overridesFromCatalogs: { catalog: "effect" },
+				catalogs: {
+					effected: {
+						packages: { effect: "4.1.7" },
+						families: [{ name: "effect", members: ["effect"], owners: ["own"] }],
+					},
+				},
 			});
-			expect(base.overrides).toEqual({ "effect@^4.0.0": "4.0.3" });
+			expect(base.overrides).toEqual({ "own>effect": "4.1.7" });
 			expect(manifest.overrides).toEqual({ strategy: "overrides", enforcement: "warn" });
 		}),
 	);
 
-	it.effect("pins the catalog value of every member the overrides directive pins", () =>
+	it.effect("leaves overrides absent when no family has owners", () =>
+		Effect.gen(function* () {
+			const { base, manifest } = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {
+					effected: { packages: { "@effect/tsgo": "0.51.1" }, families: [{ name: "tsgo", members: ["@effect/tsgo"] }] },
+				},
+			});
+			expect(base).not.toHaveProperty("overrides");
+			expect(manifest).not.toHaveProperty("overrides");
+		}),
+	);
+
+	it.effect("keeps an authored override over a generated one with the same canonical spelling", () =>
 		Effect.gen(function* () {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
 				catalogs: {
 					effected: {
-						packages: {
-							effect: { range: "~4.1.2", peer: "~4.1.0", strategy: "lock-minor" },
-							"@effect/vitest": { range: "~4.1.2", peer: "~4.1.0", strategy: "lock-minor" },
-							"@effected/semver": "^0.4.1",
-							"@effect/tsgo": "0.51.1-beta.2",
-						},
+						packages: { effect: "4.1.7" },
+						families: [{ name: "effect", members: ["effect"], owners: ["own"] }],
 					},
 				},
-				overridesFromCatalogs: { catalog: "effected", include: ["effect", "@effect/*"] },
+				overrides: { " own>effect": "4.1.5" },
 			});
-			expect(base.overrides).toEqual({ "effect@^4.0.0": "4.1.2", "@effect/vitest@^4.0.0": "4.1.2" });
-			// The catalog names the version the override names, so a `catalog:`
-			// specifier (which pnpm never matches against an override) cannot
-			// resolve a second copy.
-			expect(catalogsOf(base).effected).toEqual({
-				effect: "4.1.2",
-				"@effect/vitest": "4.1.2",
-				// Outside `include`: the range ships verbatim.
-				"@effected/semver": "^0.4.1",
-				// Prerelease: skipped by the directive, so verbatim too.
-				"@effect/tsgo": "0.51.1-beta.2",
-			});
-			// The peers catalog keeps the derived peer range: packed manifests read it as the peer floor.
-			expect(catalogsOf(base)["effected:peers"]).toEqual({ effect: "~4.1.0", "@effect/vitest": "~4.1.0" });
+			expect(base.overrides).toEqual({ " own>effect": "4.1.5" });
 		}),
 	);
 
-	it.effect("leaves an excluded member's catalog range verbatim", () =>
-		Effect.gen(function* () {
-			const { base } = yield* freeze({
-				name: "@test/cfg",
-				catalogs: { effect: { packages: { effect: "^4.0.3", "@effect/tsgo": "^0.51.1" } } },
-				overridesFromCatalogs: { catalog: "effect", exclude: ["@effect/tsgo"] },
-			});
-			expect(catalogsOf(base).effect).toEqual({ effect: "4.0.3", "@effect/tsgo": "^0.51.1" });
-		}),
-	);
-
-	it.effect("pins the catalog to a hand-authored exact override that wins on the same selector", () =>
-		Effect.gen(function* () {
-			const { base } = yield* freeze({
-				name: "@test/cfg",
-				catalogs: { effect: { packages: { effect: "~4.1.2", "@effect/vitest": "~4.1.2" } } },
-				overridesFromCatalogs: { catalog: "effect" },
-				overrides: { "effect@^4.0.0": "4.1.5", "@effect/vitest@^4.0.0": ">=4.1.2 <4.2.0" },
-			});
-			expect(base.overrides).toEqual({ "effect@^4.0.0": "4.1.5", "@effect/vitest@^4.0.0": ">=4.1.2 <4.2.0" });
-			// An exact winner is pinned; a range winner cannot be, so the authored range stays.
-			expect(catalogsOf(base).effect).toEqual({ effect: "4.1.5", "@effect/vitest": "~4.1.2" });
-		}),
-	);
-
-	it.effect("names the frozen override version in the exact catalog", () =>
+	it.effect("a family member's served catalog value is its exact version", () =>
 		Effect.gen(function* () {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
 				catalogs: {
 					effected: {
 						exact: true,
-						packages: { effect: "~4.1.2", "@effect/vitest": "~4.1.2", "@effected/npm": "^0.34.0" },
+						packages: {
+							effect: { dependency: "4.1.7", peer: { value: "^4.1.0", strategy: "lock-minor" } },
+							"@effected/npm": "^0.34.0",
+						},
+						families: [{ name: "effect", members: ["effect"], owners: ["@effected/*"] }],
 					},
 				},
-				overridesFromCatalogs: { catalog: "effected", include: ["effect", "@effect/*"] },
-				// A hand-authored exact winner moves the pinned value off the authored range.
-				overrides: { "effect@^4.0.0": "4.1.5" },
+				// An authored override never rewrites a catalog value.
+				overrides: { "@effected/*>effect": "4.1.5" },
 			});
-			expect(catalogsOf(base).effected).toEqual({
-				effect: "4.1.5",
-				"@effect/vitest": "4.1.2",
-				"@effected/npm": "^0.34.0",
+			expect(catalogsOf(base).effected).toEqual({ effect: "4.1.7", "@effected/npm": "^0.34.0" });
+			expect(catalogsOf(base)["effected:exact"]).toEqual({ effect: "4.1.7", "@effected/npm": "0.34.0" });
+			expect(catalogsOf(base)["effected:peers"]).toEqual({ effect: "^4.1.0" });
+		}),
+	);
+
+	it.effect("resolves families declared on catalogs.default", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {
+					default: {
+						packages: { effect: "4.1.7" },
+						families: [{ name: "effect", members: ["effect"], owners: ["own"] }],
+					},
+				},
 			});
-			// `catalog:effected:exact` and the graph-wide pins never disagree.
-			expect(catalogsOf(base)["effected:exact"]).toEqual({
-				effect: "4.1.5",
-				"@effect/vitest": "4.1.2",
-				"@effected/npm": "0.34.0",
-			});
+			expect(base.overrides).toEqual({ "own>effect": "4.1.7" });
+		}),
+	);
+
+	it.effect("fails with a ConfigError when a family member is not exact", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: {
+						effected: { packages: { effect: "~4.1.7" }, families: [{ name: "effect", members: ["effect"] }] },
+					},
+				}),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/exact/);
 		}),
 	);
 
@@ -222,48 +236,12 @@ describe("freeze", () => {
 		}),
 	);
 
-	it.effect("fails with a ConfigError when a range override wins over a member the exact catalog names", () =>
+	it.effect("treats a derived :exact catalog as undeclared to allowedVersionsFromCatalogs, like :peers", () =>
 		Effect.gen(function* () {
-			const error = yield* Effect.flip(
-				freeze({
-					name: "@test/cfg",
-					catalogs: { effected: { exact: true, packages: { effect: "~4.1.2" } } },
-					overridesFromCatalogs: { catalog: "effected" },
-					// A range winner leaves no single version for `effected:exact` to name.
-					overrides: { "effect@^4.0.0": "^4.1.5" },
-				}),
-			);
-			expect(error._tag).toBe("ConfigError");
-			expect(error.message).toMatch(/"effect@\^4\.0\.0".*"\^4\.1\.5".*effected:exact/);
-		}),
-	);
-
-	it.effect("allows a range override over a member left out of the exact catalog", () =>
-		Effect.gen(function* () {
-			const { base } = yield* freeze({
-				name: "@test/cfg",
-				catalogs: {
-					effected: { exact: true, packages: { effect: { range: "~4.1.2", exact: false }, other: "^1.0.0" } },
-				},
-				overridesFromCatalogs: { catalog: "effected", include: ["effect"] },
-				overrides: { "effect@^4.0.0": "^4.1.5" },
-			});
-			expect(catalogsOf(base).effected).toEqual({ effect: "~4.1.2", other: "^1.0.0" });
-			expect(catalogsOf(base)["effected:exact"]).toEqual({ other: "1.0.0" });
-		}),
-	);
-
-	it.effect("treats a derived :exact catalog as undeclared to both catalog directives, like :peers", () =>
-		Effect.gen(function* () {
-			const catalogs = { effected: { exact: true, packages: { effect: "~4.1.3" } } };
-			const overrides = yield* Effect.flip(
-				freeze({ name: "@test/cfg", catalogs, overridesFromCatalogs: { catalog: "effected:exact" } }),
-			);
-			expect(overrides.message).toMatch(/catalog "effected:exact" is not declared/);
 			const allowed = yield* Effect.flip(
 				freeze({
 					name: "@test/cfg",
-					catalogs,
+					catalogs: { effected: { exact: true, packages: { effect: "~4.1.3" } } },
 					peerDependencyRules: { allowedVersionsFromCatalogs: { catalog: "effected:exact", peer: "effect" } },
 				}),
 			);
@@ -278,20 +256,6 @@ describe("freeze", () => {
 				catalogs: { effect: { packages: { effect: "~4.1.2" } } },
 			});
 			expect(catalogsOf(base).effect).toEqual({ effect: "~4.1.2" });
-		}),
-	);
-
-	it.effect("fails with a ConfigError when the overrides directive names an undeclared catalog", () =>
-		Effect.gen(function* () {
-			const exit = yield* Effect.exit(
-				freeze({
-					name: "@test/cfg",
-					catalogs: { effect: { packages: { effect: "4.0.3" } } },
-					overridesFromCatalogs: { catalog: "nope" },
-				}),
-			);
-			expect(Exit.isFailure(exit)).toBe(true);
-			if (Exit.isFailure(exit)) expect(String(exit.cause)).toContain("ConfigError");
 		}),
 	);
 
@@ -365,7 +329,9 @@ describe("freeze", () => {
 		Effect.gen(function* () {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
-				catalogs: { silk: { packages: { vitest: { range: "^4.2.3", peer: "^4.2.0", strategy: "lock-minor" } } } },
+				catalogs: {
+					silk: { packages: { vitest: { dependency: "^4.2.3", peer: { value: "^4.2.0", strategy: "lock-minor" } } } },
+				},
 			});
 			expect(base.catalogs).toEqual({
 				silk: { vitest: "^4.2.3" },
@@ -499,17 +465,350 @@ describe("freeze on the pnpm 12 settings catalog", () => {
 	);
 });
 
-describe("freeze overridesFromCatalogs with a respelled authored selector", () => {
-	it.effect("pins the catalog to the authored winner, whatever spelling of the selector it uses", () =>
+describe("freeze on pnpm 12's second forms", () => {
+	const cfg = (extra: Record<string, unknown>) => ({ name: "@test/cfg", catalogs: {}, ...extra }) as never;
+
+	it.effect("ships the same base for either overrides form", () =>
+		Effect.gen(function* () {
+			const flat = yield* freeze(cfg({ overrides: { a: "1" } }));
+			const nested = yield* freeze(cfg({ overrides: { rules: { a: "1" } } }));
+			expect(nested.base.overrides).toEqual(flat.base.overrides);
+		}),
+	);
+
+	it.effect("maps overrides.unused to warnUnusedOverrides", () =>
+		Effect.gen(function* () {
+			const { base, manifest } = yield* freeze(cfg({ overrides: { rules: { a: "1" }, unused: "ignore" } }));
+			expect(base.warnUnusedOverrides).toBe(false);
+			expect(manifest.warnUnusedOverrides).toEqual({ strategy: "scalar", enforcement: "absent" });
+		}),
+	);
+
+	it.effect("folds catalog into catalogs.default", () =>
+		Effect.gen(function* () {
+			const { base, manifest } = yield* freeze(cfg({ catalog: { a: "^1.2.0" } }));
+			expect(catalogsOf(base).default).toEqual({ a: "^1.2.0" });
+			expect("catalog" in base).toBe(false);
+			expect("catalog" in manifest).toBe(false);
+		}),
+	);
+
+	it.effect("folds a nested catalog and sets its twins", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(cfg({ catalog: { entries: { a: "^1.2.0" }, mode: "strict" } }));
+			expect(base.catalogMode).toBe("strict");
+			expect(catalogsOf(base).default).toEqual({ a: "^1.2.0" });
+		}),
+	);
+
+	it.effect("drops an empty nested catalog but keeps its twins", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(cfg({ catalog: { entries: {}, mode: "strict" } }));
+			expect(catalogsOf(base).default).toBeUndefined();
+			expect(base.catalogMode).toBe("strict");
+		}),
+	);
+
+	it.effect("keeps a wrapper's enforcement on overrides, not on warnUnusedOverrides", () =>
+		Effect.gen(function* () {
+			const { manifest } = yield* freeze(
+				cfg({ overrides: { value: { rules: { a: "1" }, unused: "ignore" }, enforcement: "error" } }),
+			);
+			expect(manifest.overrides?.enforcement).toBe("error");
+			expect(manifest.warnUnusedOverrides?.enforcement).toBe("absent");
+		}),
+	);
+
+	it.effect("refuses catalog beside catalogs.default", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(cfg({ catalog: { a: "1" }, catalogs: { default: { packages: { b: "1" } } } })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/catalog and catalogs\.default/);
+		}),
+	);
+
+	it.effect("refuses a wrapper on catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(cfg({ catalog: { value: { a: "1" }, enforcement: "error" } })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/catalog does not take value, enforcement or excludeByRepo/);
+		}),
+	);
+});
+
+describe("freeze on the catalog entry shape", () => {
+	const withEntry = (entry: Record<string, unknown>) =>
+		({ name: "@test/cfg", catalogs: { c: { packages: { a: entry } } } }) as unknown as Parameters<typeof freeze>[0];
+
+	it.effect("refuses range", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ range: "^1.0.0" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/range.*dependency/);
+		}),
+	);
+
+	it.effect("refuses a top-level strategy", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(withEntry({ dependency: "^1.0.0", peer: "^1.0.0", strategy: "lock-minor" })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/strategy.*peer\.strategy/);
+		}),
+	);
+
+	it.effect("refuses source registry", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.0.0", source: "registry" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/registry.*npm/);
+		}),
+	);
+
+	it.effect("refuses range beside dependency", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.0.0", range: "^2.0.0" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toMatch(/range/);
+		}),
+	);
+
+	it.effect("refuses an unknown entry key, naming it, its entry and catalog, and the nearest key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ dependency: "^1.2.0", soruce: "workspace" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"soruce"');
+			expect(error.message).toContain('"a" in catalog "c"');
+			expect(error.message).toContain('did you mean "source"');
+		}),
+	);
+
+	it.effect("refuses an unknown object peer key, naming the nearest key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze(withEntry({ dependency: "^1.2.0", peer: { value: "^1.2.0", stratgy: "lock" } })),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"stratgy"');
+			expect(error.message).toContain('"a" in catalog "c"');
+			expect(error.message).toContain('did you mean "strategy"');
+		}),
+	);
+
+	it.effect("refuses an unknown family key, naming the family and catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: {
+						c: { packages: { a: "1.0.0" }, families: [{ name: "f", members: ["a"], owner: ["x"] }] },
+					},
+				} as unknown as Parameters<typeof freeze>[0]),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"owner"');
+			expect(error.message).toContain('family "f" in catalog "c"');
+			expect(error.message).toContain('did you mean "owners"');
+		}),
+	);
+
+	it.effect("refuses an unknown catalog declaration key, listing the valid keys when none is near", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: { c: { packages: { a: "1.0.0" }, lockedFamilies: [] } },
+				} as unknown as Parameters<typeof freeze>[0]),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"lockedFamilies"');
+			expect(error.message).toContain('catalog "c"');
+			expect(error.message).toContain("packages, exact, families");
+		}),
+	);
+
+	it.effect("reports a removed key with its own message, not as an unknown key", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withEntry({ range: "^1.0.0", soruce: "npm" })));
+			expect(error.message).toMatch(/range.*dependency/);
+			expect(error.message).not.toContain("soruce");
+		}),
+	);
+
+	it.effect("serves dependency and an object peer's value", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(
+				withEntry({ dependency: "^1.2.0", peer: { value: "^1.2.0", strategy: "lock-minor" }, source: "npm" }),
+			);
+			expect(base.catalogs).toEqual({ c: { a: "^1.2.0" }, "c:peers": { a: "^1.2.0" } });
+		}),
+	);
+});
+
+describe("freeze and the orphan rule", () => {
+	const workspaceEntry = { dependency: "^1.0.0", source: "workspace" } as const;
+
+	it.effect("a workspace entry outside every sync pair fails, naming the entry and its catalog", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: {
+						rspress: { packages: { "rspress-plugin-x": workspaceEntry } },
+						vitepress: { packages: { "vitepress-plugin-x": workspaceEntry } },
+					},
+					sync: { catalog: "rspress", members: { scope: "rspress-plugin-*" } },
+				}),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"vitepress-plugin-x"');
+			expect(error.message).toContain('catalog "vitepress"');
+			expect(error.message).toContain("sync");
+		}),
+	);
+
+	it.effect("a workspace entry in any pair of sync.catalogs passes", () =>
 		Effect.gen(function* () {
 			const { base } = yield* freeze({
 				name: "@test/cfg",
-				catalogs: { effect: { packages: { effect: "^4.0.3" } } },
-				overrides: { " effect@^4.0.0": "4.0.5" },
-				overridesFromCatalogs: { catalog: "effect" },
+				catalogs: {
+					rspress: { packages: { "rspress-plugin-x": workspaceEntry } },
+					vitepress: { packages: { "vitepress-plugin-x": workspaceEntry, vitepress: "^2.0.0" } },
+				},
+				sync: {
+					catalogs: [
+						{ catalog: "rspress", members: { scope: "rspress-plugin-*" } },
+						{ catalog: "vitepress", members: { scope: "vitepress-plugin-*" } },
+					],
+					commit: { scope: "tsdoctor" },
+				},
 			});
-			expect(base.overrides).toEqual({ " effect@^4.0.0": "4.0.5" });
-			expect(catalogsOf(base).effect).toEqual({ effect: "4.0.5" });
+			expect(catalogsOf(base).vitepress).toEqual({ "vitepress-plugin-x": "^1.0.0", vitepress: "^2.0.0" });
+		}),
+	);
+
+	it.effect("a workspace entry with no sync block fails", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				freeze({ name: "@test/cfg", catalogs: { rspress: { packages: { "rspress-plugin-x": workspaceEntry } } } }),
+			);
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"rspress-plugin-x"');
+			expect(error.message).toContain('catalog "rspress"');
+			expect(error.message).toContain("no `sync` block");
+		}),
+	);
+
+	it.effect("npm entries need no sync block", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze({
+				name: "@test/cfg",
+				catalogs: { silk: { packages: { a: "^1.0.0", b: { dependency: "^2.0.0", source: "npm" } } } },
+			});
+			expect(catalogsOf(base).silk).toEqual({ a: "^1.0.0", b: "^2.0.0" });
+		}),
+	);
+
+	it.effect("catalogs.default works as a sync pair and a family host", () =>
+		Effect.gen(function* () {
+			// Written through pnpm's `catalog` setting, which folds into catalogs.default.
+			const folded = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {},
+				catalog: { "@x/a": workspaceEntry, effect: "4.1.7" },
+				sync: { catalog: "default", members: { scope: "@x/*" } },
+			} as never);
+			expect(catalogsOf(folded.base).default).toEqual({ "@x/a": "^1.0.0", effect: "4.1.7" });
+			// The same folded entry with no pair naming `default` is an orphan.
+			const orphan = yield* Effect.flip(
+				freeze({
+					name: "@test/cfg",
+					catalogs: { other: { packages: {} } },
+					catalog: { "@x/a": workspaceEntry },
+					sync: { catalog: "other", members: { scope: "@x/*" } },
+				} as never),
+			);
+			expect(orphan.message).toContain('catalog "default"');
+			// Families reach the default catalog only through catalogs.default.
+			const hosted = yield* freeze({
+				name: "@test/cfg",
+				catalogs: {
+					default: {
+						packages: { "@x/a": workspaceEntry, effect: "4.1.7" },
+						families: [{ name: "effect", members: ["effect"], owners: ["@x/*"] }],
+					},
+				},
+				sync: { catalogs: [{ catalog: "default", members: { scope: "@x/*" } }] },
+			});
+			expect(hosted.base.overrides).toEqual({ "@x/*>effect": "4.1.7" });
+			expect(catalogsOf(hosted.base).default).toEqual({ "@x/a": "^1.0.0", effect: "4.1.7" });
+		}),
+	);
+});
+
+describe("freeze and authored overrides over a family member", () => {
+	const withOverrides = (overrides: Record<string, string>) =>
+		({
+			name: "@test/cfg",
+			catalogs: {
+				c: {
+					packages: { effect: "4.1.7", "@effect/platform-node": "4.1.7" },
+					families: [{ name: "effect", members: ["effect", "@effect/*"], owners: ["@x/*"] }],
+				},
+			},
+			overrides,
+		}) as unknown as Parameters<typeof freeze>[0];
+
+	it.effect("a global override that contradicts a member's exact version fails, naming both", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withOverrides({ effect: "4.1.6" })));
+			expect(error._tag).toBe("ConfigError");
+			expect(error.message).toContain('"effect": "4.1.6"');
+			expect(error.message).toContain('family "effect"');
+			expect(error.message).toContain("4.1.7");
+		}),
+	);
+
+	it.effect("a global override with a range on the target still counts as global", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(freeze(withOverrides({ "effect@4": "4.1.6" })));
+			expect(error._tag).toBe("ConfigError");
+		}),
+	);
+
+	it.effect("a version-scoped override whose range excludes the locked version passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(
+				withOverrides({ "effect@3": "3.19.0", "@effect/platform-node@4.0.0-rc.118": "4.0.0-rc.118" }),
+			);
+			expect(base.overrides).toMatchObject({ "effect@3": "3.19.0" });
+		}),
+	);
+
+	it.effect("a version-scoped override whose range includes the locked version still fails", () =>
+		Effect.gen(function* () {
+			for (const key of ["effect@4", "effect@^4.1.0"]) {
+				const error = yield* Effect.flip(freeze(withOverrides({ [key]: "4.1.6" })));
+				expect(error._tag).toBe("ConfigError");
+			}
+		}),
+	);
+
+	it.effect("a global override equal to the member's exact version passes", () =>
+		Effect.gen(function* () {
+			const { base } = yield* freeze(withOverrides({ effect: "4.1.7" }));
+			expect(base.overrides).toMatchObject({ effect: "4.1.7" });
+		}),
+	);
+
+	it.effect("a scoped override on a member passes", () =>
+		Effect.gen(function* () {
+			const scoped = "@effect/platform-node@4.0.0-rc.118>@effect/platform-node-shared";
+			const { base } = yield* freeze(withOverrides({ [scoped]: "4.0.0-rc.118", "@y/a>effect": "4.1.6" }));
+			expect(base.overrides).toMatchObject({ [scoped]: "4.0.0-rc.118", "@y/a>effect": "4.1.6" });
 		}),
 	);
 });

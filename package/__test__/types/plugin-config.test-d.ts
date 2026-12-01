@@ -13,8 +13,9 @@ type SchemaType<K extends keyof Descriptors> = PnpmSettingType<K>;
 // catalogs (authored as inline declarations), publicHoistPattern (carries the
 // excludeByRepo refine), and peerDependencyRules (carries the build-time
 // allowedVersionsFromCatalogs directive), and patchedDependencies (also takes
-// `{ strategy: "rewrite" }`) — none of which the schema models.
-type ValueExcluded = "catalogs" | "publicHoistPattern" | "peerDependencyRules" | "patchedDependencies";
+// `{ strategy: "rewrite" }`) — none of which the schema models — and catalog,
+// which is folded into catalogs.default and so takes no FieldInput wrapper.
+type ValueExcluded = "catalogs" | "catalog" | "publicHoistPattern" | "peerDependencyRules" | "patchedDependencies";
 
 // Derived authoring surface for the value-checked keys.
 type DerivedPluginConfig = {
@@ -47,12 +48,16 @@ type Mutual<A, B> = MutualExact<DeepMutable<A>, DeepMutable<B>>;
 type MutualExact<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
 // 1) Key coverage: PluginConfig's keys (minus catalogs, the export-only
-//    `local` key, the metadata-only `name` key, and the build-time
-//    `overridesFromCatalogs` directive and the CLI-only `sync` block, which are folded under `overrides` and is
-//    not a pnpm field) exactly equal the value-checked descriptor keys plus
-//    publicHoistPattern.
-type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "overridesFromCatalogs" | "sync">;
-type DerivedKeys = keyof DerivedPluginConfig | "publicHoistPattern" | "peerDependencyRules" | "patchedDependencies";
+//    `local` key, the metadata-only `name` key, and the CLI-only `sync` block,
+//    which is not a pnpm field) exactly equal the value-checked descriptor keys
+//    plus publicHoistPattern.
+type AuthoredKeys = Exclude<keyof PluginConfig, "catalogs" | "local" | "name" | "sync">;
+type DerivedKeys =
+	| keyof DerivedPluginConfig
+	| "catalog"
+	| "publicHoistPattern"
+	| "peerDependencyRules"
+	| "patchedDependencies";
 type _AssertKeyCoverage = Expect<Mutual<AuthoredKeys, DerivedKeys>>;
 
 // 2) Value-level: for each value-checked key, authored and derived value types
@@ -80,3 +85,21 @@ const _localAccepted = {
 	local: { strictDepBuilds: false, publicHoistPattern: ["@override/*"] },
 } satisfies PluginConfig;
 void _localAccepted;
+
+// 4) catalog is the bare setting value: freeze refuses the wrapper form.
+type _CatalogIsBare = Expect<Mutual<NonNullable<PluginConfig["catalog"]>, PnpmSettingType<"catalog">>>;
+const _catalogWrapper = {
+	name: "@test/drift-guard",
+	catalogs: {},
+	// @ts-expect-error: catalog takes no { value, enforcement } wrapper
+	catalog: { value: { a: "^1" }, enforcement: "error" },
+} satisfies PluginConfig;
+void _catalogWrapper;
+
+// 5) local.catalog still admits a LocalDirective.
+const _localCatalogDirective = {
+	name: "@test/drift-guard",
+	catalogs: {},
+	local: { catalog: { strategy: "difference", value: { a: "^1" } } },
+} satisfies PluginConfig;
+void _localCatalogDirective;

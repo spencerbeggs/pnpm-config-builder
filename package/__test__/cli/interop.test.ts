@@ -204,15 +204,6 @@ describe("interopEntryChanged", () => {
 		expect(interopEntryChanged(e, result)).toBe(true);
 	});
 
-	it("is true when no peer literal exists yet but one will be inserted", () => {
-		const e = interopEntry({ currentRange: "^0.71.0" });
-		const result = makeResult({
-			resolved: new Map([["@effect/cli", "0.71.0"]]),
-			peers: new Map([["@effect/cli", "^0.71.0"]]),
-		});
-		expect(interopEntryChanged(e, result)).toBe(true);
-	});
-
 	it("is false when version and existing peer literal both match", () => {
 		const e = interopEntry({
 			currentRange: "^0.71.0",
@@ -252,29 +243,6 @@ describe("buildInteropEdits", () => {
 		});
 		const edits = buildInteropEdits([e], result);
 		expect(edits).toEqual([{ span: [30, 38], text: '"^0.71.0"' }]);
-	});
-
-	it("inserts a peer literal at the range-span end when none exists", () => {
-		const e = interopEntry({ currentRange: "^0.71.0", rangeSpan: [10, 18] });
-		const result = makeResult({
-			resolved: new Map([["@effect/cli", "0.71.0"]]),
-			peers: new Map([["@effect/cli", "^0.71.0"]]),
-		});
-		const edits = buildInteropEdits([e], result);
-		expect(edits).toEqual([{ span: [18, 18], text: ', peer: "^0.71.0"' }]);
-	});
-
-	it("emits both a range edit and a peer insert when both change", () => {
-		const e = interopEntry({ currentRange: "^0.71.0", rangeSpan: [10, 18] });
-		const result = makeResult({
-			resolved: new Map([["@effect/cli", "0.70.0"]]),
-			peers: new Map([["@effect/cli", "^0.70.0"]]),
-		});
-		const edits = buildInteropEdits([e], result);
-		expect(edits).toEqual([
-			{ span: [10, 18], text: '"^0.70.0"' },
-			{ span: [18, 18], text: ', peer: "^0.70.0"' },
-		]);
 	});
 
 	it("emits no edits when nothing changed", () => {
