@@ -8,7 +8,7 @@ tags:
   - compat
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: freeze
     resource: ../../package/src/plugin/freeze.ts
@@ -24,7 +24,7 @@ sources:
     resource: scratch pnpm 12.24 workspace, run 2026-11-30
 x-okfit-integrity:
   generated:
-    body: 596e9f889d0ee2e4
+    body: efc153621e93fcec
   verified:
     by: human:spencer
     at: 2026-11-30T23:59:17Z
@@ -101,8 +101,8 @@ keys.
 - The shipped payload never carries `catalog`, and `base.overrides` is
   always flat.
 - Export writes the default catalog in the spelling the consumer's file
-  already uses and merges it per package; named catalogs still replace by
-  name on export while install keeps consumer entries. That gap is open.
+  already uses and merges it per package; named catalogs merge per package
+  too, as install does, unless `local.catalogs` is a `rewrite` directive.
 
 [^freeze]: freeze
 [^registry]: registry

@@ -5,7 +5,7 @@ description: A pure (base, local, ctx) => { merged, divergences } function that 
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T02:00:45Z
 sources:
   - id: strategy-table
     resource: ../../package/src/runtime/strategies/table.ts
@@ -13,7 +13,7 @@ sources:
     resource: ../../package/src/catalogs.ts
 x-okfit-integrity:
   generated:
-    body: 7d8099f2f02f5cb3
+    body: 8c47456e42ec6a20
 ---
 
 # strategy
@@ -34,7 +34,10 @@ written as `peer: { value, strategy }` on a catalog entry. It is CLI-only
 metadata governing how `upgrade` and `sync` re-derive the peer's `value`
 when they move the entry's `dependency` — the runtime ignores it entirely.
 A bare-string `peer` has no strategy and is never derived (see
-[catalog entry outputs](../decisions/catalog-entry-outputs.md)).
+[catalog entry outputs](../decisions/catalog-entry-outputs.md)). A derived
+`lock-minor` value is always a range (`~4.1.0`, `~0.74.0`), never a bare
+floor version (see
+[lock pins the version verbatim](../decisions/lock-pins-version-verbatim.md)).
 
 The two "strategy" concepts share only the word, and a third use, the
 `local` directive's `strategy` (`union`, `difference`, `merge`,

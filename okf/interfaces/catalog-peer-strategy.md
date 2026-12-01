@@ -7,19 +7,21 @@ x-okfit-kind: api
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T02:00:45Z
 sources:
   - id: discover-ts
     resource: ../../package/src/cli/discover.ts
   - id: catalogs-ts
     resource: ../../package/src/catalogs.ts
+  - id: peer-range-ts
+    resource: ../../package/src/cli/peer-range.ts
   - id: changelog
     resource: ../../package/CHANGELOG.md
 tags:
   - architecture
 x-okfit-integrity:
   generated:
-    body: bbfb7a783c681d87
+    body: c00f76974f21d590
 ---
 
 # Catalog entry, peer strategy, and version source
@@ -52,6 +54,19 @@ read from, and so which command moves the entry (`upgrade` npm entries,
 ignores.[^catalogs-ts] The earlier keys `range`, an entry-level `strategy`
 and `source: "registry"` fail the build, naming their replacement; see
 [catalog entry outputs](../decisions/catalog-entry-outputs.md).
+
+## The operator a derived peer carries
+
+A `lock` or `lock-minor` peer takes its operator from `dependency` when that
+has one (`^` or `~`). An exact `dependency`, which every locked family member
+is, has none to give, so the peer keeps the operator its own `value` already
+carries: `4.1.7` beside `~4.1.0` stays `~4.1.0`. When neither carries one,
+`lock` stays exact and `lock-minor` takes `~` on every major. A
+`lock-minor` result is therefore always a range, never a bare floor version
+such as `4.1.0`: a `value` written that way is drift, repaired to `~4.1.0`
+(or `~0.74.0`) by the next run that moves the entry, which for a locked
+family member is `upgrade --family <name>`. An `interop` peer is always a
+caret floor.[^peer-range-ts]
 
 ## Why `source` is orthogonal to `strategy`
 
@@ -96,9 +111,9 @@ identically.[^discover-ts]
 
 ## What is not part of the promise
 
-- How `peer.strategy` (`lock`, `lock-minor`, `interop`) actually recomputes a
-  `peer` value, how interop group reconciliation resolves cross-peer
-  conflicts, and how `source: "workspace"` resolves a next-release
+- Beyond the operator rule above, how `peer.strategy` (`lock`, `lock-minor`,
+  `interop`) recomputes a `peer` value, how interop group reconciliation
+  resolves cross-peer conflicts, and how `source: "workspace"` resolves a next-release
   version are `upgrade`-CLI-side pipeline mechanics, not part of this
   authoring contract.
 - The `PeerDerivation`/`PeerWarning`/`InteropConflict` types the CLI
@@ -107,4 +122,5 @@ identically.[^discover-ts]
 
 [^discover-ts]: discover-ts
 [^catalogs-ts]: catalogs-ts
+[^peer-range-ts]: peer-range-ts
 [^changelog]: changelog

@@ -205,6 +205,50 @@ export function resolveGroup(
 export interface InteropResolver {
 	readonly peerDependencies: (pkg: string, version: string) => Effect.Effect<Record<string, string>, unknown>;
 }
+
+/**
+ * A workspace package's own `peerDependencies`, read from its `package.json`;
+ * `undefined` when `pkg` is not a workspace package.
+ *
+ * @internal
+ */
+export type ManifestPeers = (pkg: string) => Readonly<Record<string, string>> | undefined;
+
+/**
+ * `resolver`, with each `workspace` member's peers read from its own manifest
+ * instead of the registry.
+ *
+ * @remarks
+ * A workspace member's next release is usually unpublished, so the registry
+ * answers `{}` for it and its peers on the group's npm entries were never
+ * seen. The manifest is the next release, whatever version the group holds the
+ * member at. Only a peer written as a semver range is a constraint: a
+ * `catalog:` or `workspace:` peer follows the catalog or the workspace, so it
+ * is dropped rather than read as a range nothing satisfies. A name that is not
+ * a workspace package falls back to the registry.
+ *
+ * @internal
+ */
+export function withWorkspacePeers(
+	resolver: InteropResolver,
+	workspace: ReadonlySet<string>,
+	manifestPeers: ManifestPeers,
+): InteropResolver {
+	if (workspace.size === 0) return resolver;
+	return {
+		peerDependencies: (pkg, version) => {
+			const own = workspace.has(pkg) ? manifestPeers(pkg) : undefined;
+			if (own === undefined) return resolver.peerDependencies(pkg, version);
+			return Effect.succeed(Object.fromEntries(Object.entries(own).filter(([, range]) => parseRange(range) !== null)));
+		},
+	};
+}
+
+/** The names of the workspace-sourced entries among `entries`. @internal */
+export function workspaceMembers(entries: readonly CatalogEntry[]): ReadonlySet<string> {
+	return new Set(entries.filter((e) => e.source === "workspace").map((e) => e.pkg));
+}
+
 export interface InteropResult {
 	readonly resolved: ReadonlyMap<string, string>;
 	readonly peers: ReadonlyMap<string, string>;

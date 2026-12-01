@@ -7,7 +7,7 @@ resource: ../../package/src/define-plugin.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: define-plugin-ts
     resource: ../../package/src/define-plugin.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/local-merge.ts
 x-okfit-integrity:
   generated:
-    body: cbe3897946b037a6
+    body: 4d5153c600d81ac0
 ---
 
 # LocalDirective
@@ -89,6 +89,11 @@ Further steps follow:
   kept under the result. A `local.catalogs` that also names `default` (a key
   of its value, or an element of a difference list) beside `local.catalog`
   fails naming both keys.
+- **Named catalogs keep the file's packages.** After `local.catalogs`
+  applies, each named catalog is laid over the file's catalog of the same
+  name per package, the result winning on a shared key.
+  `local.catalogs: { strategy: "rewrite" }` opts out: each managed catalog
+  replaces the file's by name.
 - **`preserve`** (`overrides` field only, applied last) copies back any
   entry from the existing file's `overrides` whose value string starts with
   `<proto>:` for a proto in the preserve list. It defaults to

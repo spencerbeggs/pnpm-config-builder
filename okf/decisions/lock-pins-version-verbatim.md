@@ -5,7 +5,7 @@ description: "derivePeerRange's \"lock\" strategy reuses the range's version tex
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-05T23:10:28Z
+  at: 2026-12-01T02:00:45Z
 sources:
   - id: peer-range
     resource: ../../package/src/cli/peer-range.ts
@@ -23,7 +23,7 @@ verified:
     at: 2026-11-25T19:21:37Z
 x-okfit-integrity:
   generated:
-    body: 9ff8779cca406bdf
+    body: 50dd13cf4f5b8854
   verified:
     by: human:spencer
     at: 2026-11-25T19:21:37Z
@@ -34,10 +34,11 @@ x-okfit-integrity:
 
 ## Context
 
-`derivePeerRange(range, strategy)` (`package/src/cli/peer-range.ts:54-81`)
-is the single offline primitive that recomputes a catalog entry's
-materialized `peer` literal from its `range` and
-`PeerStrategy`.[^peer-range] An earlier implementation reconstructed the
+`derivePeerRange(range, strategy, currentPeer?)`
+(`package/src/cli/peer-range.ts:69-105`) is the single offline primitive
+that recomputes a catalog entry's materialized `peer` literal from its
+`range`, its `PeerStrategy` and the peer value it currently
+holds.[^peer-range] An earlier implementation reconstructed the
 derived version from parsed `major.minor.patch` components rather than
 reusing the input text. For a prerelease-pinned entry such as
 `^3.0.0-next.8` with `strategy: "lock"`, that reconstruction silently
@@ -53,9 +54,18 @@ reported symptom the fix addresses.[^drift][^edits]
 ## Decision
 
 `"lock"` pins to the version **as given**: `derivePeerRange` reuses the
-range's version text verbatim (operator preserved) rather than rebuilding
-it from parsed components, so prerelease and build identifiers survive
-intact (`peer-range.ts:62-65`).[^peer-range] `"lock-minor"` still floors a
+range's version text verbatim rather than rebuilding it from parsed
+components, so prerelease and build identifiers survive intact
+(`peer-range.ts:85-87`).[^peer-range] The operator comes from the range when
+it has one (`^`/`~`). An exact range, which every locked family member is,
+has none to give, so the peer keeps the operator `currentPeer` already
+carries: `4.1.7` beside `~4.1.0` derives `~4.1.0`. When neither carries one,
+`"lock"` stays exact, a pin on a pin, and `"lock-minor"` takes the operator
+that holds the minor line: `~` on every major (a caret would admit only `0.0.0` on a 0.0.x line). A bare floor version
+(`4.1.0`) is never a `"lock-minor"` result: it names one release, usually
+not the catalogued one and often one that was never published, so a peer
+written that way is drift and is repaired to a range.[^peer-range]
+`"lock-minor"` still floors a
 **stable** version's patch to `.0` and intentionally drops build metadata
 in doing so — build metadata identifies a specific build of the
 un-floored version, and semver ignores it when matching ranges
@@ -64,7 +74,7 @@ meaningful operation — `^3.0.0` excludes `3.0.0-next.8` outright, excluding
 the very version being catalogued — so `"lock-minor"` degrades to
 `"lock"` behavior and returns a `lock-minor-prerelease` warning rather
 than silently emitting a range that can never be satisfied
-(`peer-range.ts:67-78`).[^peer-range] `derivePeerRange` therefore returns
+(`peer-range.ts:88-100`).[^peer-range] `derivePeerRange` therefore returns
 `{ range, warning }` (`PeerDerivation`, `peer-range.ts:24-27`) rather than
 a bare string, so the warning can propagate to every consumer — the
 interactive table row, the summary, export output, and `--yes`'s
@@ -108,6 +118,10 @@ producing garbage.
   `derivePeerRange` being correct for this fix to hold — a regression in
   the primitive re-manifests as permanent drift and an unwanted rewrite on
   keep, exactly as before.
+- A locked family member's floor need not be a published version: with a
+  member first published at `4.1.5`, the floor `~4.1.0` is a satisfiable
+  range and is accepted, where the bare `4.1.0` named a release that does
+  not exist.
 - `"interop"` is excluded from this per-package derivation path entirely
   (`detectPeerDrift` explicitly excludes `strategy === "interop"`,
   `drift.ts:22`; see the interop-group-reconcile decision) — this fix does

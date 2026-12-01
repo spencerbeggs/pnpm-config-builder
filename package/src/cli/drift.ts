@@ -20,7 +20,7 @@ import type { CatalogEntry } from "./types.js";
 export function detectPeerDrift(entry: CatalogEntry): Effect.Effect<string | null, PeerRangeError> {
 	return Effect.gen(function* () {
 		if (!entry.peer || !entry.strategy || entry.strategy === "interop") return null;
-		const { range: expected } = yield* derivePeerRange(entry.currentRange, entry.strategy);
+		const { range: expected } = yield* derivePeerRange(entry.currentRange, entry.strategy, entry.peer.value);
 		return expected === entry.peer.value ? null : expected;
 	});
 }

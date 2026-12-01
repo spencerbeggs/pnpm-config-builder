@@ -27,7 +27,7 @@ dependency string (sourced from npm, no peer), or an object:
 | Spec field | Meaning |
 | --- | --- |
 | `dependency` | The value served under `catalog:<name>`: any specifier pnpm accepts (required in the object form) |
-| `peer` | The value served under the `<name>:peers` twin (colon-delimited), which exists only when at least one entry sets it. A string is hand-set; `{ value, strategy }` lets `upgrade` re-derive `value` from `dependency` by `strategy` (`"lock"`, `"lock-minor"` or `"interop"`). CLI-only strategy |
+| `peer` | The value served under the `<name>:peers` twin (colon-delimited), which exists only when at least one entry sets it. A string is hand-set; `{ value, strategy }` lets `upgrade` re-derive `value` from `dependency` by `strategy` (`"lock"`, `"lock-minor"` or `"interop"`). The derived value takes `dependency`'s operator, or keeps its own beside an exact `dependency`; a `lock-minor` value is always a range (`~4.1.0`, `^0.74.0`), never a bare floor version. CLI-only strategy |
 | `source` | `"npm"` (default) or `"workspace"`: where the next version comes from, and so who moves the entry. `upgrade` moves npm entries; `sync` moves workspace entries, reading current manifest versions overlaid with pending changesets. A workspace entry in a catalog no `sync` pair owns fails the build |
 | `exact` | The entry's value in `<name>:exact`, or `false` to leave it out. Valid only when the catalog sets `exact: true`; a plain version is rejected where one derives from `dependency` |
 
@@ -102,9 +102,14 @@ catalog: { entries: { effect: "^4.0.0" }, mode: "strict", unused: "prune" },
 `families` need `catalogs.default`. A bare `local.catalog` replaces the managed default
 catalog, like `local.catalogs.<name>`; a directive's `union`/`merge` lays its
 packages over the managed ones, `difference` removes the listed packages and
-`rewrite` drops the file's own entries. `local.catalog` beside a
+`rewrite` drops the file's own entries. A named catalog keeps the file's own
+packages under the managed ones on export unless `local.catalogs` is
+`{ strategy: "rewrite" }`. `local.catalog` beside a
 `local.catalogs` that also names `default` fails. An empty catalog (`entries: {}`) ships no
 `catalogs.default`.
+
+A catalog entry under the plugin's own `name` fails the build, in any
+catalog and whatever its `source`: a plugin never serves itself.
 
 These fail the build with a `ConfigError` naming both keys: a sub-key together
 with its twin setting (`overrides.unused` and `warnUnusedOverrides`);

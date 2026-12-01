@@ -54,7 +54,7 @@ export const rippleMismatches = Effect.fn("Sync.rippleMismatches")(function* (
 		const derived =
 			entry.peer === undefined || entry.strategy === undefined
 				? undefined
-				: yield* Effect.orDie(derivePeerRange(to, entry.strategy));
+				: yield* Effect.orDie(derivePeerRange(to, entry.strategy, entry.peer.value));
 		const warning = derived?.warning?.message;
 		ripples.push({
 			catalog: entry.catalog,

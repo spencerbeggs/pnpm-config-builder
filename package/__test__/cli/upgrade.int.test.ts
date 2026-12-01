@@ -119,15 +119,15 @@ export const plugin = PnpmConfigPlugin({ name: "@test/cfg", catalogs: { effect: 
 });
 
 describe("runUpgrade (--yes strictness)", () => {
-	// An EXACT-pinned lock-minor entry: the strategy floors the patch to .0, so the
-	// peer derives to the exact range "3.4.0" — a version that was never published
-	// (only 3.4.1 exists). Nothing about the entry warns; only validation against
-	// the published list catches it.
+	// A hand-written dependency on a line that was never published (only 3.4.x
+	// exists): its lock-minor peer drifted, and resyncs to the floor "~3.5.0",
+	// which no published version satisfies. Nothing about the entry warns; only
+	// validation against the published list catches it.
 	const UNSATISFIABLE = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
 export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
-  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
+  "left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -141,7 +141,7 @@ export const plugin = PnpmConfigPlugin({
 			const exit = yield* Effect.exit(runUpgrade({ file, resolver }));
 
 			expect(Exit.isFailure(exit), "an unsatisfiable derived peer must abort the run").toBe(true);
-			expect(failureText(exit)).toContain("no published version of left-pad satisfies 3.4.0");
+			expect(failureText(exit)).toContain("no published version of left-pad satisfies ~3.5.0");
 			// Nothing at all was written — not even the entries that WOULD have been fine.
 			expect(readFileSync(file, "utf8")).toBe(before);
 		}).pipe(provideNodeFs),
@@ -203,7 +203,7 @@ export const plugin = PnpmConfigPlugin({
  name: "@test/cfg",
  catalogs: { silk: { packages: {
   typescript: "^5.9.0",
-  "left-pad": { dependency: "3.4.1", peer: { value: "3.4.1", strategy: "lock-minor" } },
+  "left-pad": { dependency: "3.5.1", peer: { value: "~3.4.0", strategy: "lock-minor" } },
  } } },
 });
 `;
@@ -216,7 +216,7 @@ export const plugin = PnpmConfigPlugin({
 			const exit = yield* Effect.exit(runUpgrade({ file, resolver }));
 
 			expect(Exit.isFailure(exit), "--yes must abort the whole run, not drop-and-report").toBe(true);
-			expect(failureText(exit)).toContain("no published version of left-pad satisfies 3.4.0");
+			expect(failureText(exit)).toContain("no published version of left-pad satisfies ~3.5.0");
 			expect(readFileSync(file, "utf8"), "typescript's otherwise-good edit must NOT be written either").toBe(before);
 		}).pipe(provideNodeFs),
 	);

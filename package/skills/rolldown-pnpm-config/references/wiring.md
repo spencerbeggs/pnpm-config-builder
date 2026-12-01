@@ -55,6 +55,8 @@ const plugin: ReturnType<typeof PnpmConfigPlugin> = PnpmConfigPlugin({
 export default plugin;
 ```
 
+The plugin's own `name` never goes in `packages`: the build fails on it.
+
 `src/pnpmfile.ts` re-exports the generated hook, nothing more:
 
 ```ts

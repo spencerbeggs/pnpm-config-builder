@@ -13,6 +13,16 @@
 * Updated sync owns workspace entries across several catalogs, upgrade owns npm entries, and an unowned workspace entry fails the build
 * Updated sync command
 * Updated upgrade command
+* Updated "lock" pins to the version verbatim
+* Updated CLI
+* Updated Catalog entry, peer strategy, and version source
+* Updated Interop strategy reconciles the group, not one package
+* Updated LocalDirective
+* Updated Plugin engine
+* Updated PnpmConfigPlugin authoring surface
+* Updated export and preview commands
+* Updated interop group
+* Updated strategy
 
 ## 2026-11-30
 

@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/sync.ts
 status: draft
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T00:27:45Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: sync-ts
     resource: ../../package/src/cli/commands/sync.ts
@@ -25,7 +25,7 @@ tags:
   - config
 x-okfit-integrity:
   generated:
-    body: fbdb9a16a2e7ce0b
+    body: 16434c6baa97779e
 ---
 
 # sync command
@@ -58,7 +58,11 @@ rules of [CLI output](cli-output.md).
 entries of those catalogs: npm entries in a synced catalog are `upgrade`'s,
 and a ripple never moves one, even when it names a workspace package the
 plan bumps. A hand-set string `peer` is never derived on a ripple. An npm
-interop entry still joins its group, pinned at its current version. See
+interop entry still joins its group, pinned at its current version, and a
+workspace member's own `peerDependencies` are read from its `package.json`
+(semver ranges only; `catalog:` and `workspace:` peers are no constraint),
+so its peer on an in-group npm entry sets that entry's floor and is a
+conflict when unsatisfied. See
 [sync owns workspace entries](../decisions/sync-owns-workspace-entries.md).
 
 Membership is checked per pair: the publishable workspace packages

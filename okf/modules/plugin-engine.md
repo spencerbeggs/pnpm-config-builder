@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:44Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: plugin-index
     resource: ../../package/src/plugin/index.ts
@@ -19,7 +19,7 @@ sources:
     resource: ../../package/src/plugin/families.ts
 x-okfit-integrity:
   generated:
-    body: b2f41c8c4dd13adb
+    body: b7777c62bf83b5c9
 ---
 
 # Plugin engine
@@ -40,7 +40,10 @@ across several passes and the validate-freeze-manifest work must not repeat
 ## What crosses the boundary
 
 `freeze` validates `config.name` (non-empty, else a `ConfigError`,
-`package/src/plugin/freeze.ts:14,70`) and each declared field against its
+`package/src/plugin/freeze.ts:14,70`), refuses a catalog declaration whose
+`packages` holds that `name` (`selfCataloguedEntry`: a plugin never serves
+itself, whatever the entry's `source`, which also covers the `:peers` and
+`:exact` twins and the default catalog) and validates each declared field against its
 pnpm 12 catalog schema (`@effected/pnpm/settings`), and emits three plain-data values: `base` (field
 to frozen value), `manifest` (field to `{ strategy, enforcement, options?
 }`) and `name` (the validated string, `package/src/plugin/freeze.ts:58`).[^freeze]

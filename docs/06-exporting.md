@@ -51,7 +51,7 @@ A colour legend sits below the tab bar and tracks the active tab: Changes and Fu
 
 ## What export preserves
 
-The export does not delete catalogs or fields it does not manage. Within managed fields, `overrides` entries whose value starts with `file:`, `link:`, `workspace:` or `portal:` are copied back from the existing file on every run. This preserves local path references and workspace links that the consuming repo added and the managed config has no opinion on. The default preserve list is `["file", "link", "workspace", "portal"]` — it applies even when no `local.overrides` directive is set.
+The export does not delete catalogs or fields it does not manage. A managed catalog, default or named, is merged per package with the file's catalog of the same name, as an install merges them: the managed value wins on a package both hold, and a package only the file holds is kept, so a package the plugin stops serving stays in the file until you remove it. `local: { catalogs: { strategy: "rewrite" } }` makes each managed named catalog replace the file's instead. Within managed fields, `overrides` entries whose value starts with `file:`, `link:`, `workspace:` or `portal:` are copied back from the existing file on every run. This preserves local path references and workspace links that the consuming repo added and the managed config has no opinion on. The default preserve list is `["file", "link", "workspace", "portal"]` — it applies even when no `local.overrides` directive is set.
 
 ## The `local` field
 
@@ -65,6 +65,7 @@ Each entry in `local` is either a bare value (which overwrites the managed value
 | `{ value }` | Overwrites the managed value entirely. |
 | `{ strategy: "union", value }` | Record merge (value wins on key clash) or array set-union. Array elements are deduped by value, so two objects with the same keys count once. |
 | `{ strategy: "difference", value }` | Remove keys in `value` from the managed record, or remove elements from the managed array (an object element matches by value, whatever its key order). |
+| `{ strategy: "rewrite" }` | No value: writes the managed value alone and drops the entries the file would otherwise keep. On `catalogs`, each managed named catalog replaces the file's by name. |
 | `{ preserve: [...protocols] }` | For `overrides` only: copy back entries from the existing file whose value starts with a listed protocol prefix. Overrides the default `["file","link","workspace","portal"]` list. |
 
 A full example:

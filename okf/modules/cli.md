@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-01T01:54:03Z
 sources:
   - id: bin
     resource: ../../package/src/cli/bin.ts
@@ -25,7 +25,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: 7459849010d5297b
+    body: be9c174ce2d1636a
 ---
 
 # CLI
@@ -63,7 +63,14 @@ moves only under `--family <name>` (see
 `runUpgrade` core takes the source it owns, so `sync` reuses it for
 workspace entries. The CLI owns all peer-range recomputation (`lock`,
 `lock-minor`, `interop` strategies) — the runtime engine never derives a
-peer range, and a hand-set string peer is never derived.
+peer range, and a hand-set string peer is never derived. `derivePeerRange`
+(`peer-range.ts`) takes the entry's current peer value, so a peer beside an
+exact dependency keeps its own operator and a `lock-minor` result is never
+a bare floor version (see
+[lock pins the version verbatim](../decisions/lock-pins-version-verbatim.md)).
+Interop reconciliation reads a `source: "workspace"` member's
+`peerDependencies` from its own `package.json` rather than the registry
+(see [interop group reconcile](../decisions/interop-group-reconcile.md)).
 
 `export [path]` runs `evaluatePluginConfig` → `freeze` → filters to
 `WORKSPACE_FIELDS` → applies `excludeByRepo` and per-field `local`
@@ -73,7 +80,8 @@ parsed `pnpm-workspace.yaml` → writes (or, under `--dry-run`, prints a
 colored diff and writes nothing). `preview [path]` is a read-only tabbed
 explorer over three views (Changes, Full, Simulated) built from the same
 pipeline. For a field whose strategy is `arrayUnion` or `arrayRecordUnion`,
-`export` keeps the entries already in the file (see
+`export` keeps the entries already in the file, and every managed catalog,
+default or named, is laid over the file's own per package (see
 [export and preview commands](../interfaces/export-preview-commands.md)).
 
 `sync [config]` keeps the plugin's own catalogs at the versions the next
@@ -139,7 +147,8 @@ changeset drops only its own bumps, and the valid ones still apply. Only a
 current version. The workspace resolver hands the skipped files back to
 `runUpgrade`, which fails on them with error kind `changeset` before
 writing. `upgrade` resolves no workspace entry, so it reads no pending
-changesets. The release-age gate reads
+changesets; reading a workspace interop member's peers from its manifest
+(`manifestPeerReader`) reads none either. The release-age gate reads
 the time from Effect's `Clock`, never `Date.now()`.
 
 See [static-config-discovery](../decisions/static-config-discovery.md) and
