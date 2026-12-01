@@ -23,6 +23,7 @@
 * Updated export and preview commands
 * Updated interop group
 * Updated strategy
+* Updated CLI output, audience and exit codes
 
 ## 2026-11-30
 
