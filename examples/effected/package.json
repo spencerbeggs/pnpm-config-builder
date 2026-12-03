@@ -25,7 +25,7 @@
 		"pnpm:preview": "rolldown-pnpm-config preview",
 		"pnpm:up": "rolldown-pnpm-config upgrade pnpm-config.ts --dry-run",
 		"prepare": "turbo run build",
-		"types:check": "tsc --noEmit"
+		"types:check": "effect-tsgo tsc --noEmit"
 	},
 	"devDependencies": {
 		"@effected/plugin": "catalog:effected",
