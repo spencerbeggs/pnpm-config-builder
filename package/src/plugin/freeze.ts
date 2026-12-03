@@ -1,6 +1,6 @@
 import { Fmt } from "@effected/cli-kit";
 import { PnpmSettingsCatalog } from "@effected/pnpm/settings";
-import { Data, Effect, Predicate, Schema } from "effect";
+import { Data, Effect, String as EffectString, Predicate, Schema } from "effect";
 import type { CatalogDeclaration } from "../catalogs.js";
 import { normalizeCatalogs, sourceOf } from "../catalogs.js";
 import type { PluginConfig } from "../define-plugin.js";
@@ -287,7 +287,7 @@ export function freeze(
 			enforcement: "warn",
 			...(exactCatalogs.length > 0 ? { options: { exactCatalogs } } : {}),
 		};
-		if (typeof config.name !== "string" || config.name.trim() === "") {
+		if (typeof config.name !== "string" || !EffectString.hasNonWhitespace(config.name)) {
 			return yield* Effect.fail(
 				new ConfigError({ message: "Config `name` is required and must be a non-empty string" }),
 			);
