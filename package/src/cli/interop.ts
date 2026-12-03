@@ -347,6 +347,8 @@ export interface VersionedEntry {
 	readonly catalog: string;
 	readonly pkg: string;
 	readonly version: string;
+	/** The locked family the entry belongs to, when it is in one. */
+	readonly family?: string;
 }
 
 /**
@@ -358,7 +360,9 @@ export interface VersionedEntry {
  * left-behind entry (at `version`) peers on `member` with a `range` the member's
  * new `memberVersion` does not satisfy, `"member"` when the member (at its new
  * `memberVersion`) peers on `pkg` with a `range` the left-behind `version` does
- * not satisfy.
+ * not satisfy. `family` is set when the left-behind entry is a member of a
+ * family the run did not name: a plain `upgrade` keeps it locked, so only
+ * adding `--family <family>` moves it.
  *
  * @internal
  */
@@ -370,6 +374,8 @@ export interface StrandedPair {
 	readonly memberVersion: string;
 	readonly declaredBy: "pkg" | "member";
 	readonly range: string;
+	/** The left-behind entry's family, when it is a member of one the run did not name. */
+	readonly family?: string;
 }
 
 /** A peer range that parses and that `version` falls outside of. Unparseable ranges (`catalog:`, `workspace:`) are no constraint. */
@@ -397,7 +403,14 @@ export function findStrandedPairs(
 		for (const m of moved) {
 			for (const o of leftBehind) {
 				if (o.catalog !== m.catalog || o.pkg === m.pkg) continue;
-				const base = { catalog: o.catalog, pkg: o.pkg, version: o.version, member: m.pkg, memberVersion: m.version };
+				const base = {
+					catalog: o.catalog,
+					pkg: o.pkg,
+					version: o.version,
+					member: m.pkg,
+					memberVersion: m.version,
+					...(o.family !== undefined ? { family: o.family } : {}),
+				};
 				const ownRange = (yield* fetchPeer(o.pkg, o.version))[m.pkg];
 				if (ownRange !== undefined && excludes(m.version, ownRange)) {
 					out.push({ ...base, declaredBy: "pkg", range: ownRange });

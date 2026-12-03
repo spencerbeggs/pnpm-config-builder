@@ -690,8 +690,10 @@ export function runUpgrade(opts: {
 		// behind: informational, the member is never held back.
 		const stranded: StrandedPair[] = [];
 		if ((opts.families?.length ?? 0) > 0) {
+			// A pinned entry (a workspace interop entry, or a locked member) stays in
+			// its group and reports through `conflicts`, so it is never also stranded.
 			const inScope = new Set<CatalogEntry>([...entries, ...lockedEntries]);
-			const leftBehind = read.entries.filter((e) => e.strategy === "interop" && !inScope.has(e));
+			const leftBehind = read.entries.filter((e) => e.strategy === "interop" && !inScope.has(e) && !pinned.has(e));
 			if (leftBehind.length > 0 && movedMembers.length > 0) {
 				const strandedResolver = withWorkspacePeers(
 					opts.resolver,
@@ -701,7 +703,7 @@ export function runUpgrade(opts: {
 				stranded.push(
 					...(yield* findStrandedPairs(
 						movedMembers,
-						leftBehind.map((e) => ({ catalog: e.catalog, pkg: e.pkg, version: bareVersion(e.currentRange) })),
+						leftBehind.map(leftBehindEntry),
 						makePeerFetcher(strandedResolver),
 					)),
 				);
@@ -1001,8 +1003,9 @@ export function checkOutcome(
 	changed: readonly CheckDriftRow[],
 	locked: readonly CheckDriftRow[] = [],
 	stranded: readonly StrandedPair[] = [],
+	families: readonly string[] = [],
 ): { exitCode: 0 | 1; doc: Document } {
-	const info = [...lockedDoc(locked), ...strandedDoc(stranded)];
+	const info = [...lockedDoc(locked), ...strandedDoc(stranded, families)];
 	if (changed.length === 0) {
 		return { exitCode: 0, doc: [Doc.line("Catalogs are in sync."), ...info] };
 	}
@@ -1048,22 +1051,50 @@ export function lockedDoc(locked: readonly CheckDriftRow[]): Document {
 
 /**
  * The warning text for stranded interop pairs, or `""` when there are none.
- * One line per pair, then the plain-run remedy.
+ * One line per pair, then the remedy that moves each left-behind entry: a
+ * plain `upgrade` for an entry in no family, and adding `--family <family>`
+ * to the run's `families` for a member of a family the run did not name (a
+ * plain `upgrade` keeps it locked). A mixed set prints both.
  *
  * @internal
  */
-export function strandedMessage(stranded: readonly StrandedPair[]): string {
+export function strandedMessage(stranded: readonly StrandedPair[], families: readonly string[] = []): string {
 	if (stranded.length === 0) return "";
 	const lines = stranded.map((p) =>
 		p.declaredBy === "pkg"
 			? `  ${p.catalog}: ${p.pkg}@${p.version} peers on ${p.member} ${p.range}, but ${p.member} moved to ${p.memberVersion}`
 			: `  ${p.catalog}: ${p.member}@${p.memberVersion} peers on ${p.pkg} ${p.range}, but ${p.pkg} stays at ${p.version}`,
 	);
+	const extra = [...new Set(stranded.flatMap((p) => (p.family === undefined ? [] : [p.family])))].filter(
+		(f) => !families.includes(f),
+	);
+	const remedies: string[] = [];
+	if (stranded.some((p) => p.family === undefined)) {
+		remedies.push(
+			"A plain `rolldown-pnpm-config upgrade` (without --family) moves the left-behind entries in no family.",
+		);
+	}
+	if (extra.length > 0) {
+		const flags = [...families, ...extra].map((f) => `--family ${f}`).join(" ");
+		remedies.push(
+			`Left-behind family members stay locked on a plain upgrade; add ${extra.map((f) => `--family ${f}`).join(" ")} to move them: \`rolldown-pnpm-config upgrade ${flags}\`.`,
+		);
+	}
 	return [
 		"Stranded interop pairs (--family left these interop entries behind and they no longer agree with a moved family member):",
 		...lines,
-		"A plain `rolldown-pnpm-config upgrade` (without --family) moves the left-behind entries.",
+		...remedies,
 	].join("\n");
+}
+
+/** A left-behind interop entry at its current version, with its family when it has one. */
+function leftBehindEntry(e: CatalogEntry): VersionedEntry {
+	return {
+		catalog: e.catalog,
+		pkg: e.pkg,
+		version: bareVersion(e.currentRange),
+		...(e.family !== undefined ? { family: e.family } : {}),
+	};
 }
 
 /**
@@ -1082,15 +1113,13 @@ export function strandedFromPicks(
 	const moved = decisions
 		.filter((d) => d.chosen.version !== bareVersion(d.item.entry.currentRange))
 		.map((d) => ({ catalog: d.item.entry.catalog, pkg: d.item.entry.pkg, version: d.chosen.version }));
-	const left = leftBehind
-		.filter((e) => e.strategy === "interop")
-		.map((e) => ({ catalog: e.catalog, pkg: e.pkg, version: bareVersion(e.currentRange) }));
+	const left = leftBehind.filter((e) => e.strategy === "interop").map(leftBehindEntry);
 	return findStrandedPairs(moved, left, fetchPeer);
 }
 
 /** The stranded-pairs warning as a document: informational, never drift, so it never moves the exit code. @internal */
-export function strandedDoc(stranded: readonly StrandedPair[]): Document {
-	return stranded.length === 0 ? [] : warningDoc(strandedMessage(stranded));
+export function strandedDoc(stranded: readonly StrandedPair[], families: readonly string[] = []): Document {
+	return stranded.length === 0 ? [] : warningDoc(strandedMessage(stranded, families));
 }
 
 /** The `stranded` key of a JSON document: present only when a pair is stranded. */
@@ -1271,6 +1300,9 @@ function warnUnresolved(unresolved: readonly string[], causes: ReadonlyMap<strin
  * A workspace interop entry is a read-only row, but it stays in its catalog's
  * group, pinned at its current version (`pinned`), so an npm pick whose peer
  * it does not satisfy shows as a conflict, as `runUpgrade` reports it.
+ * `pinnedOutside` adds workspace interop entries that `entries` does not
+ * carry (a `--family` walk scopes `entries`): they join their groups pinned,
+ * as `runUpgrade` pins them, and never become rows.
  *
  * @internal
  */
@@ -1280,6 +1312,7 @@ export function resolveForWalk(
 	gate: ReleaseAgeGate,
 	report: (event: ProgressEvent) => Effect.Effect<void>,
 	manifestPeers?: ManifestPeers,
+	pinnedOutside: readonly CatalogEntry[] = [],
 ) {
 	return Effect.gen(function* () {
 		// Workspace rows are read-only (sync moves them), so only the entries
@@ -1297,7 +1330,9 @@ export function resolveForWalk(
 		const items = yield* buildWalkItems(entries, versions.gated).pipe(
 			Effect.mapError((e) => new UpgradeError({ message: e.message })),
 		);
-		const pinned = new Set(entries.filter((e) => e.strategy === "interop" && e.source === "workspace"));
+		const pinned = new Set(
+			[...entries, ...pinnedOutside].filter((e) => e.strategy === "interop" && e.source === "workspace"),
+		);
 		const interopByCatalog = new Map<string, CatalogEntry[]>();
 		for (const e of [...owned, ...pinned]) {
 			if (e.strategy !== "interop") continue;
@@ -1530,7 +1565,7 @@ export const upgradeCommand = Command.make(
 				}
 				// Drift and in-sync are the gate's normal answers → stdout, exit by CliExit.
 				const outcome = Result.isSuccess(result)
-					? checkOutcome(result.success.changed, result.success.locked, result.success.stranded)
+					? checkOutcome(result.success.changed, result.success.locked, result.success.stranded, families)
 					: checkOutcome([]);
 				yield* CliFormat.print(format, { doc: () => outcome.doc, json: () => json.data }, ONE_LINE);
 				return yield* CliExit.set(outcome.exitCode);
@@ -1570,7 +1605,9 @@ export const upgradeCommand = Command.make(
 						)
 					: CliMessage.success(`Updated ${Fmt.plural(result.updated, "package")}; skipped ${result.skipped.length}.`);
 				if (result.locked.length > 0) yield* Doc.print(lockedDoc(result.locked));
-				if (result.stranded.length > 0) yield* Doc.print(strandedDoc(result.stranded), { stream: "stderr" });
+				if (result.stranded.length > 0) {
+					yield* Doc.print(strandedDoc(result.stranded, families), { stream: "stderr" });
+				}
 				if (result.conflicts.length > 0) {
 					const lines = result.conflicts.map((c) => `  ${c.pkg} (kept ${c.ceiling}) blocked by ${c.blockedBy}`);
 					yield* Doc.print(warningDoc(["Interop conflicts (left at your pick):", ...lines].join("\n")), {
@@ -1599,7 +1636,16 @@ export const upgradeCommand = Command.make(
 				return yield* warnUnresolved(versions.unresolved, versions.causes);
 			}
 			const { versions, items, interopByCatalog, interopModels, pinned } = yield* withProgress((report) =>
-				resolveForWalk(entries, resolver, gate, report, manifestPeerReader(findWorkspaceRoot(dirname(file)))),
+				resolveForWalk(
+					entries,
+					resolver,
+					gate,
+					report,
+					manifestPeerReader(findWorkspaceRoot(dirname(file))),
+					// A `--family` walk scopes `entries`, but a workspace interop entry
+					// stays pinned in its group, as `runUpgrade` keeps it.
+					read.entries.filter((e) => !entries.includes(e)),
+				),
 			);
 			// Show every discovered row — up-to-date rows included, as non-selectable
 			// context — so a fully up-to-date catalog is never hidden from the table.
@@ -1652,14 +1698,17 @@ export const upgradeCommand = Command.make(
 			// pick no longer agrees with one.
 			if (families.length > 0) {
 				const inWalk = new Set<CatalogEntry>(entries);
-				const leftBehind = read.entries.filter((e) => !inWalk.has(e));
+				// A pinned workspace entry stayed in its group and reports as a conflict.
+				const leftBehind = read.entries.filter((e) => !inWalk.has(e) && !pinned.has(e));
 				const manifestPeers = manifestPeerReader(findWorkspaceRoot(dirname(file)));
 				const strandedPairs = yield* strandedFromPicks(
 					decisions,
 					leftBehind,
 					makePeerFetcher(withWorkspacePeers(resolver, workspaceMembers(leftBehind), manifestPeers)),
 				);
-				if (strandedPairs.length > 0) yield* Doc.print(strandedDoc(strandedPairs), { stream: "stderr" });
+				if (strandedPairs.length > 0) {
+					yield* Doc.print(strandedDoc(strandedPairs, families), { stream: "stderr" });
+				}
 			}
 			// The ONLY thing --dry-run skips. Everything above ran for real, so the
 			// summary reports exactly what an apply would have written.

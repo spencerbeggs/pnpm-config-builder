@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-03T19:26:46Z
+  at: 2026-12-03T19:52:18Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: 038fa98f3091aca2
+    body: 4eaf5b2219856f7e
 ---
 
 # upgrade command
@@ -76,15 +76,22 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
   An interop entry the run leaves behind is not reconciled, so the run
   warns about each **stranded pair**: a moved member and a left-behind
   interop entry in the same catalog where either side's peer range no
-  longer admits the other's version. The warning names the pair and the
-  plain `upgrade` that would move the left-behind entry. It never holds the
+  longer admits the other's version. The warning names the pair and the run
+  that moves the left-behind entry: a plain `upgrade` for an entry in no
+  family, or the same run with `--family <its family>` added for a member of
+  a family the run did not name, since a plain `upgrade` keeps that member
+  locked. A `source: "workspace"` interop entry is never left behind: it
+  stays pinned in its group under `--yes`, `--check` and the interactive
+  table alike, so a disagreement with it is an interop conflict, never a
+  stranded pair. The warning never holds the
   member back, never counts as drift and never moves the exit code. It goes
   to stderr under `--yes`, `--dry-run` and the interactive table, and into the
   report under `--check`. The JSON documents carry it as a `stranded` array,
   only when non-empty, of `{ catalog, pkg, version, member, memberVersion,
-  declaredBy, range }`: `pkg` is the left-behind entry at `version`, `member`
-  the moved one at `memberVersion`, and `declaredBy` (`"pkg"` or `"member"`)
-  the side whose peer `range` fails.
+  declaredBy, range, family? }`: `pkg` is the left-behind entry at `version`,
+  `member` the moved one at `memberVersion`, `declaredBy` (`"pkg"` or
+  `"member"`) the side whose peer `range` fails, and `family`, present only
+  when `pkg` is a member of an unnamed family, that family's name.
   Each member moves to its own newest version within its
   breaking line: the major from 1.0, the minor for 0.x, never a prerelease
   from a stable pin. A 0.0.x member never moves under `--family`, because
