@@ -14,9 +14,17 @@ import { WorkingDirectory } from "../cwd.js";
 import { discoverCatalogEntries } from "../discover.js";
 import { buildEdits, entryEdits } from "../edits.js";
 import { evaluatePluginConfig } from "../evaluate.js";
-import type { GroupMember, InteropConflict, ManifestPeers } from "../interop.js";
+import type {
+	FetchPeer,
+	GroupMember,
+	InteropConflict,
+	ManifestPeers,
+	StrandedPair,
+	VersionedEntry,
+} from "../interop.js";
 import {
 	buildInteropEdits,
+	findStrandedPairs,
 	interopEntryChanged,
 	makePeerFetcher,
 	runInterop,
@@ -149,6 +157,14 @@ export interface UpgradeRunResult {
 	 * `--check` reports them and still exits 0.
 	 */
 	readonly locked: CheckDriftRow[];
+	/**
+	 * Stranded interop pairs on a `--family` run: a moved family member and an
+	 * interop entry the run left behind whose peers no longer agree (see
+	 * {@link StrandedPair}). Informational only: the member still moved, `--check`
+	 * never counts them as drift, and the exit code is unchanged. Empty without
+	 * `families`.
+	 */
+	readonly stranded: StrandedPair[];
 }
 
 /** The registry-resolver shape `runUpgrade` reads versions, times and peers through. @internal */
@@ -265,11 +281,27 @@ export function unreadFamiliesMessage(unread: readonly string[]): string {
 export type UpgradeOwnership = "npm" | "workspace";
 
 /**
+ * Narrow discovered entries to the named families' members. With no
+ * `families` every entry stays; with some, only an entry whose `family` is
+ * named does, so non-family entries and members of unnamed families drop out
+ * of the run entirely (they are neither moved nor reported). `--family` is a
+ * scope, not an addition to a plain run.
+ *
+ * @internal
+ */
+export function scopeToFamilies(entries: readonly CatalogEntry[], families: readonly string[]): CatalogEntry[] {
+	if (families.length === 0) return [...entries];
+	return entries.filter((e) => e.family !== undefined && families.includes(e.family));
+}
+
+/**
  * Split discovered entries into what a non-interactive run moves and the
  * locked family members it only reports. A run owns one source: `upgrade`
  * owns npm entries and `sync` owns workspace ones, so an entry of the other
- * source is neither moved nor reported. A family member moves only when
- * `families` names its family.
+ * source is neither moved nor reported. With no `families`, a family member
+ * is locked (reported, never moved). With `families`, the run is scoped to
+ * those families (see {@link scopeToFamilies}): their members move, and
+ * nothing else is moved or reported, so `locked` is empty.
  *
  * @internal
  */
@@ -280,9 +312,9 @@ export function partitionEntries(
 ): { moving: CatalogEntry[]; locked: CatalogEntry[] } {
 	const moving: CatalogEntry[] = [];
 	const locked: CatalogEntry[] = [];
-	for (const e of entries) {
+	for (const e of scopeToFamilies(entries, families)) {
 		if ((e.source ?? "npm") !== owns) continue;
-		if (e.family !== undefined && !families.includes(e.family)) locked.push(e);
+		if (e.family !== undefined && families.length === 0) locked.push(e);
 		else moving.push(e);
 	}
 	return { moving, locked };
@@ -471,7 +503,10 @@ export function resolveProgress(
  * The run moves only the entries it owns (`owns`, npm by default; `sync`
  * passes `"workspace"`), and never a locked family member unless `families`
  * names its family. A locked member with a newer version is returned in
- * `locked`, which is informational: it never fails `--check`.
+ * `locked`, which is informational: it never fails `--check`. When `families`
+ * is non-empty the run is scoped to those families' members: non-family
+ * entries and members of other families are neither moved nor listed in
+ * `locked`.
  *
  * @internal
  */
@@ -488,7 +523,7 @@ export function runUpgrade(opts: {
 	catalog?: string | readonly string[];
 	/** The source of the entries the run moves; `"npm"` by default. `sync` passes `"workspace"`. */
 	owns?: UpgradeOwnership;
-	/** Locked families to unlock (`--family`); their members move, each to its own latest within its breaking line (the major from 1.0, the minor for 0.x). */
+	/** Scope the run to these families (`--family`); only their members move or are reported, each to its own latest within its breaking line (the major from 1.0, the minor for 0.x). */
 	families?: readonly string[];
 	/** Reads a workspace interop member's own peers; by default from the workspace holding `file`. */
 	manifestPeers?: ManifestPeers;
@@ -533,6 +568,8 @@ export function runUpgrade(opts: {
 		const warnings: string[] = [];
 		const changedSpans = new Set<number>();
 		const changedPkgs = new Map<string, CheckDriftRow>();
+		// Family members that moved, at their new versions, for the stranded-pair check.
+		const movedMembers: VersionedEntry[] = [];
 		const rowOf = (entry: CatalogEntry, to?: string): CheckDriftRow => ({
 			name: `${entry.catalog}.${entry.pkg}`,
 			catalog: entry.catalog,
@@ -584,6 +621,7 @@ export function runUpgrade(opts: {
 			if (pick) {
 				edits.push(range(pick.range));
 				markChanged(entry, pick.range);
+				movedMembers.push({ catalog: entry.catalog, pkg: entry.pkg, version: pick.version });
 				if (pick.peerRange && setPeer) edits.push(setPeer(pick.peerRange));
 			} else if (peerOnly !== null && setPeer) {
 				edits.push(setPeer(peerOnly));
@@ -640,8 +678,34 @@ export function runUpgrade(opts: {
 				const next = result.resolved.get(e.pkg);
 				const nextRange = next === undefined ? undefined : `${e.operator}${next}`;
 				markChanged(e, nextRange !== undefined && nextRange !== e.currentRange ? nextRange : undefined);
+				if (next !== undefined && next !== bareVersion(e.currentRange)) {
+					movedMembers.push({ catalog: e.catalog, pkg: e.pkg, version: next });
+				}
 			}
 			conflicts.push(...result.conflicts);
+		}
+
+		// A `--family` run drops every other entry, so an interop entry outside the
+		// named families leaves the group unreconciled. Report the pairs that left
+		// behind: informational, the member is never held back.
+		const stranded: StrandedPair[] = [];
+		if ((opts.families?.length ?? 0) > 0) {
+			const inScope = new Set<CatalogEntry>([...entries, ...lockedEntries]);
+			const leftBehind = read.entries.filter((e) => e.strategy === "interop" && !inScope.has(e));
+			if (leftBehind.length > 0 && movedMembers.length > 0) {
+				const strandedResolver = withWorkspacePeers(
+					opts.resolver,
+					workspaceMembers([...interopEntries, ...leftBehind]),
+					opts.manifestPeers ?? manifestPeerReader(findWorkspaceRoot(dirname(opts.file))),
+				);
+				stranded.push(
+					...(yield* findStrandedPairs(
+						movedMembers,
+						leftBehind.map((e) => ({ catalog: e.catalog, pkg: e.pkg, version: bareVersion(e.currentRange) })),
+						makePeerFetcher(strandedResolver),
+					)),
+				);
+			}
 		}
 
 		if (warnings.length > 0) {
@@ -686,6 +750,7 @@ export function runUpgrade(opts: {
 			rejected,
 			changed: [...changedPkgs.values()],
 			locked,
+			stranded,
 		};
 	});
 }
@@ -869,13 +934,16 @@ export function projectPreview(
  * @internal
  */
 function previewOf(
-	entries: readonly CatalogEntry[],
+	allEntries: readonly CatalogEntry[],
 	families: readonly string[],
 	resolver: Resolver,
 	gate: ReleaseAgeGate,
 	full: boolean,
 ) {
 	return Effect.gen(function* () {
+		// Under `--family` the projection is scoped to the named families: every
+		// other entry is neither evaluated nor counted.
+		const entries = scopeToFamilies(allEntries, families);
 		const { moving, locked } = partitionEntries(entries, "npm", families);
 		const versions = yield* resolveGatedVersions(
 			[...moving, ...locked],
@@ -932,8 +1000,9 @@ export function runUpgradePreview(opts: {
 export function checkOutcome(
 	changed: readonly CheckDriftRow[],
 	locked: readonly CheckDriftRow[] = [],
+	stranded: readonly StrandedPair[] = [],
 ): { exitCode: 0 | 1; doc: Document } {
-	const info = lockedDoc(locked);
+	const info = [...lockedDoc(locked), ...strandedDoc(stranded)];
 	if (changed.length === 0) {
 		return { exitCode: 0, doc: [Doc.line("Catalogs are in sync."), ...info] };
 	}
@@ -975,6 +1044,58 @@ export function lockedDoc(locked: readonly CheckDriftRow[]): Document {
 			" to move them.",
 		]),
 	];
+}
+
+/**
+ * The warning text for stranded interop pairs, or `""` when there are none.
+ * One line per pair, then the plain-run remedy.
+ *
+ * @internal
+ */
+export function strandedMessage(stranded: readonly StrandedPair[]): string {
+	if (stranded.length === 0) return "";
+	const lines = stranded.map((p) =>
+		p.declaredBy === "pkg"
+			? `  ${p.catalog}: ${p.pkg}@${p.version} peers on ${p.member} ${p.range}, but ${p.member} moved to ${p.memberVersion}`
+			: `  ${p.catalog}: ${p.member}@${p.memberVersion} peers on ${p.pkg} ${p.range}, but ${p.pkg} stays at ${p.version}`,
+	);
+	return [
+		"Stranded interop pairs (--family left these interop entries behind and they no longer agree with a moved family member):",
+		...lines,
+		"A plain `rolldown-pnpm-config upgrade` (without --family) moves the left-behind entries.",
+	].join("\n");
+}
+
+/**
+ * The stranded pairs after an interactive `--family` walk: the user's picks
+ * that moved a member (a decision whose chosen version differs from the
+ * entry's current one) against the interop entries the walk left behind. The
+ * same check `runUpgrade` makes, run against the picked versions.
+ *
+ * @internal
+ */
+export function strandedFromPicks(
+	decisions: readonly Decision[],
+	leftBehind: readonly CatalogEntry[],
+	fetchPeer: FetchPeer,
+): Effect.Effect<StrandedPair[], never> {
+	const moved = decisions
+		.filter((d) => d.chosen.version !== bareVersion(d.item.entry.currentRange))
+		.map((d) => ({ catalog: d.item.entry.catalog, pkg: d.item.entry.pkg, version: d.chosen.version }));
+	const left = leftBehind
+		.filter((e) => e.strategy === "interop")
+		.map((e) => ({ catalog: e.catalog, pkg: e.pkg, version: bareVersion(e.currentRange) }));
+	return findStrandedPairs(moved, left, fetchPeer);
+}
+
+/** The stranded-pairs warning as a document: informational, never drift, so it never moves the exit code. @internal */
+export function strandedDoc(stranded: readonly StrandedPair[]): Document {
+	return stranded.length === 0 ? [] : warningDoc(strandedMessage(stranded));
+}
+
+/** The `stranded` key of a JSON document: present only when a pair is stranded. */
+function strandedJson(stranded: readonly StrandedPair[]): Record<string, unknown> {
+	return stranded.length === 0 ? {} : { stranded: stranded.map((p) => ({ ...p })) };
 }
 
 /** Project a drift row to its stable `--json` object: catalog/pkg/from/to?/source, camelCase, `to` omitted (never null) when unknown. */
@@ -1025,6 +1146,7 @@ export function checkJsonOutcome(result: Result.Result<UpgradeRunResult, Upgrade
 			inSync: changed.length === 0,
 			drift: changed.map(driftRowJson),
 			...lockedJson(result.success.locked),
+			...strandedJson(result.success.stranded),
 		},
 	};
 }
@@ -1062,6 +1184,7 @@ export function upgradeJsonOutcome(
 			skipped: r.skipped,
 			conflicts: r.conflicts.map((c) => ({ pkg: c.pkg, ceiling: c.ceiling, blockedBy: c.blockedBy })),
 			...lockedJson(r.locked),
+			...strandedJson(r.stranded),
 		},
 	};
 }
@@ -1317,7 +1440,7 @@ const checkFlag = Flag.Boolean("check").pipe(
 );
 const familyOption = Flag.String("family").pipe(
 	Flag.withDescription(
-		"Also move the members of this locked family (repeatable), each to its newest version within its breaking line (the major from 1.0, the minor for 0.x)",
+		"Scope the run to the members of this locked family (repeatable): only they are moved or reported, each to its newest version within its breaking line (the major from 1.0, the minor for 0.x)",
 	),
 	Flag.atLeast(0),
 );
@@ -1407,7 +1530,7 @@ export const upgradeCommand = Command.make(
 				}
 				// Drift and in-sync are the gate's normal answers → stdout, exit by CliExit.
 				const outcome = Result.isSuccess(result)
-					? checkOutcome(result.success.changed, result.success.locked)
+					? checkOutcome(result.success.changed, result.success.locked, result.success.stranded)
 					: checkOutcome([]);
 				yield* CliFormat.print(format, { doc: () => outcome.doc, json: () => json.data }, ONE_LINE);
 				return yield* CliExit.set(outcome.exitCode);
@@ -1447,6 +1570,7 @@ export const upgradeCommand = Command.make(
 						)
 					: CliMessage.success(`Updated ${Fmt.plural(result.updated, "package")}; skipped ${result.skipped.length}.`);
 				if (result.locked.length > 0) yield* Doc.print(lockedDoc(result.locked));
+				if (result.stranded.length > 0) yield* Doc.print(strandedDoc(result.stranded), { stream: "stderr" });
 				if (result.conflicts.length > 0) {
 					const lines = result.conflicts.map((c) => `  ${c.pkg} (kept ${c.ceiling}) blocked by ${c.blockedBy}`);
 					yield* Doc.print(warningDoc(["Interop conflicts (left at your pick):", ...lines].join("\n")), {
@@ -1455,7 +1579,10 @@ export const upgradeCommand = Command.make(
 				}
 				return;
 			}
-			const { source, entries } = yield* readCatalogSource(file, catalogName);
+			const read = yield* readCatalogSource(file, catalogName);
+			const { source } = read;
+			// `--family` scopes the run: only the named families' members are walked.
+			const entries = scopeToFamilies(read.entries, families);
 			const gate = yield* computeGate(source, file, resolver);
 			// --dry-run is NOT a separate code path: it runs the identical interactive
 			// flow (table → picks → interop reconcile → validate → summary) and skips
@@ -1521,6 +1648,19 @@ export const upgradeCommand = Command.make(
 			const acceptedPkgs = new Set(accepted.map((e) => e.pkg));
 
 			yield* Doc.print(summaryDoc(decisions, { conflicts: allConflicts }, rejected));
+			// A `--family` walk leaves every other interop entry behind: say so when a
+			// pick no longer agrees with one.
+			if (families.length > 0) {
+				const inWalk = new Set<CatalogEntry>(entries);
+				const leftBehind = read.entries.filter((e) => !inWalk.has(e));
+				const manifestPeers = manifestPeerReader(findWorkspaceRoot(dirname(file)));
+				const strandedPairs = yield* strandedFromPicks(
+					decisions,
+					leftBehind,
+					makePeerFetcher(withWorkspacePeers(resolver, workspaceMembers(leftBehind), manifestPeers)),
+				);
+				if (strandedPairs.length > 0) yield* Doc.print(strandedDoc(strandedPairs), { stream: "stderr" });
+			}
 			// The ONLY thing --dry-run skips. Everything above ran for real, so the
 			// summary reports exactly what an apply would have written.
 			if (!dryRun) {

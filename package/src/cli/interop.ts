@@ -341,3 +341,73 @@ export function buildInteropEdits(entries: readonly CatalogEntry[], result: Inte
 	}
 	return edits;
 }
+
+/** One entry's catalog, name and the version it sits at (or moves to). @internal */
+export interface VersionedEntry {
+	readonly catalog: string;
+	readonly pkg: string;
+	readonly version: string;
+}
+
+/**
+ * A stranded interop pair: a family member that moved and an interop entry the
+ * run left behind (outside the named families) whose peers no longer agree.
+ *
+ * `pkg` is always the left-behind entry and `member` the moved one.
+ * `declaredBy` says which side holds the failing peer range: `"pkg"` when the
+ * left-behind entry (at `version`) peers on `member` with a `range` the member's
+ * new `memberVersion` does not satisfy, `"member"` when the member (at its new
+ * `memberVersion`) peers on `pkg` with a `range` the left-behind `version` does
+ * not satisfy.
+ *
+ * @internal
+ */
+export interface StrandedPair {
+	readonly catalog: string;
+	readonly pkg: string;
+	readonly version: string;
+	readonly member: string;
+	readonly memberVersion: string;
+	readonly declaredBy: "pkg" | "member";
+	readonly range: string;
+}
+
+/** A peer range that parses and that `version` falls outside of. Unparseable ranges (`catalog:`, `workspace:`) are no constraint. */
+function excludes(version: string, range: string): boolean {
+	const r = parseRange(range);
+	const v = parseVersion(version);
+	return r !== null && v !== null && !r.test(v);
+}
+
+/**
+ * Find the stranded pairs between `moved` family members (at their new
+ * versions) and `leftBehind` interop entries (at their current versions), per
+ * catalog, in both directions. Informational: it never caps a member, unlike
+ * `resolveGroup`.
+ *
+ * @internal
+ */
+export function findStrandedPairs(
+	moved: readonly VersionedEntry[],
+	leftBehind: readonly VersionedEntry[],
+	fetchPeer: FetchPeer,
+): Effect.Effect<StrandedPair[], never> {
+	return Effect.gen(function* () {
+		const out: StrandedPair[] = [];
+		for (const m of moved) {
+			for (const o of leftBehind) {
+				if (o.catalog !== m.catalog || o.pkg === m.pkg) continue;
+				const base = { catalog: o.catalog, pkg: o.pkg, version: o.version, member: m.pkg, memberVersion: m.version };
+				const ownRange = (yield* fetchPeer(o.pkg, o.version))[m.pkg];
+				if (ownRange !== undefined && excludes(m.version, ownRange)) {
+					out.push({ ...base, declaredBy: "pkg", range: ownRange });
+				}
+				const memberRange = (yield* fetchPeer(m.pkg, m.version))[o.pkg];
+				if (memberRange !== undefined && excludes(o.version, memberRange)) {
+					out.push({ ...base, declaredBy: "member", range: memberRange });
+				}
+			}
+		}
+		return out;
+	});
+}

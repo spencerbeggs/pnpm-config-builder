@@ -67,7 +67,8 @@ family override is graph-wide. An authored `overrides` selector wins over a
 generated one, but a global authored selector (no parent) on a member must
 equal the member's exact version, or the build fails; a parent-scoped one
 (`<parent>><member>`) always builds. `upgrade --yes` and `--check` skip members unless
-`--family <name>` names their family; `--check` reports a newer member as
+`--family <name>` names their family, and a `--family` run moves only the
+named families' members; `--check` reports a newer member as
 informational. A family of one locks a standalone tool. Keep the lists
 literal: `upgrade --family` refuses a list it cannot read statically.
 
