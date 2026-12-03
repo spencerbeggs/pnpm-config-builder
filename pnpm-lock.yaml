@@ -6,8 +6,8 @@ importers:
   .:
     configDependencies:
       '@effected/pnpm-plugin-effected':
-        specifier: 0.29.0
-        version: 0.29.0
+        specifier: 0.29.1
+        version: 0.29.1
       '@okfit/pnpm-plugin-okfit':
         specifier: 0.1.2
         version: 0.1.2
@@ -24,8 +24,8 @@ importers:
 
 packages:
 
-  '@effected/pnpm-plugin-effected@0.29.0':
-    resolution: {integrity: sha512-9uMdZUuZqVAJTd1RItBrPbpqUiklxemmdFAkHQqpdItjoMMREzWrVaUBgjgjI81Fxr7vHDYX36gkrKklv6tNYQ==}
+  '@effected/pnpm-plugin-effected@0.29.1':
+    resolution: {integrity: sha512-2/lhkHbTzo/3GvPlo//EJbWTgCopRlFzhJICa9wIhvhWOGq7GFM7lV/qWha21+LSZTsXTtjQYwRQ0iz2pPE5Kg==}
 
   '@okfit/pnpm-plugin-okfit@0.1.2':
     resolution: {integrity: sha512-JvlYUBO4GL6VHSveHGDPQ5xxtu4ojch9s4WSAHaEMxFCR4WmZbKLICCNrZWZ8WBbNqic5JSZnz9zn+BxbQRyDQ==}
@@ -131,7 +131,7 @@ packages:
 
 snapshots:
 
-  '@effected/pnpm-plugin-effected@0.29.0': {}
+  '@effected/pnpm-plugin-effected@0.29.1': {}
 
   '@okfit/pnpm-plugin-okfit@0.1.2': {}
 
@@ -222,8 +222,8 @@ catalogs:
       specifier: ^0.31.0
       version: 0.31.0
     '@effected/plugin':
-      specifier: ^0.8.0
-      version: 0.8.0
+      specifier: ^0.8.1
+      version: 0.8.1
     '@effected/toml':
       specifier: ^0.23.0
       version: 0.23.0
@@ -339,7 +339,7 @@ overrides:
   '@effected/*>effect': 4.2.0
   tsdown>rolldown-plugin-dts: ^0.29.0
 
-pnpmfileChecksum: sha256-1/OldJvrsQ1SNeVFK3RSdJZCw9Vil7zrmry9jTZ6N1o=
+pnpmfileChecksum: sha256-WC55drVVd0KnWcluiniFBvaHOGsNSneJFkFSeIcnm7g=
 
 importers:
 
@@ -347,7 +347,7 @@ importers:
     devDependencies:
       '@effected/plugin':
         specifier: catalog:effected
-        version: 0.8.0(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)
+        version: 0.8.1(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)
       '@okfit/plugin':
         specifier: catalog:okfit
         version: 0.6.6(@effected/memfs@0.31.0(effect@4.2.0))(@types/react@19.3.3)(redis@6.4.0)
@@ -365,7 +365,7 @@ importers:
     devDependencies:
       '@effected/plugin':
         specifier: catalog:effected
-        version: 0.8.0(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)
+        version: 0.8.1(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)
       '@types/node':
         specifier: catalog:effected
         version: 26.6.11
@@ -954,8 +954,8 @@ packages:
     peerDependencies:
       effect: 4.2.0
 
-  '@effected/plugin@0.8.0':
-    resolution: {integrity: sha512-NPxu8rlLUiToAyb3Rr1zxiz8yxbxXflWW4dsdtl9Yr2om4CqI8qCCL6kEUZxIQgXU0d0srKlRK6yiHDCM9dcIg==}
+  '@effected/plugin@0.8.1':
+    resolution: {integrity: sha512-we18DO8MeN7k6YMDob6Cy0vV3FjokSsMtFS5bTWxXk6zS8IlsB/XgxXamCPvUBKdxcaKwVn6+fWQmDm5pzqfeA==}
     engines: {node: '>=24.11.0'}
     hasBin: true
     peerDependencies:
@@ -4018,7 +4018,7 @@ snapshots:
     transitivePeerDependencies:
       - '@effect/platform-node'
 
-  '@effected/plugin@0.8.0(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)':
+  '@effected/plugin@0.8.1(@effect/tsgo@0.74.4)(@types/node@26.6.11)(@types/react@19.3.3)(effect@4.2.0)(tsx@4.23.15)(typescript@7.1.0-beta)':
     dependencies:
       '@effect/tsgo': 0.74.4
       '@microsoft/api-extractor': 7.60.2(@types/node@26.6.11)
