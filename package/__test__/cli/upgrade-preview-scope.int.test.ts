@@ -119,3 +119,32 @@ describe("runUpgradePreview --full orders rows as the dialog does", () => {
 		}),
 	);
 });
+
+// #387: under --family the projection lists only the named family's rows.
+describe("runUpgradePreview with families scopes to them", () => {
+	it.effect("should list only the family's rows and count nothing else", () =>
+		Effect.gen(function* () {
+			// Given: a stale non-family entry beside the effect family (and an up-to-date one)
+			const file = writeTmpConfig(SOURCE.replace('"^5.9.3"', '"^5.9.0"'));
+			const scoped = makeStubResolver({
+				versions: {
+					effect: ["4.1.7", "4.1.9"],
+					"@effect/platform-node": ["4.1.5", "4.1.8"],
+					typescript: ["5.9.0", "5.9.3"],
+					vitest: ["4.2.3"],
+				},
+			});
+
+			// When: the projection names the effect family
+			const text = plainText(
+				(yield* runUpgradePreview({ file, resolver: scoped, full: false, families: ["effect"] })).doc,
+			);
+
+			// Then: only the family members show; typescript and the rest are not mentioned
+			expect(text).toContain("effect");
+			expect(text).toContain("@effect/platform-node");
+			expect(text).not.toContain("typescript");
+			expect(text).not.toContain("hidden");
+		}).pipe(provideNodeFs),
+	);
+});

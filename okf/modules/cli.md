@@ -7,7 +7,7 @@ x-okfit-kind: package
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T01:54:03Z
+  at: 2026-12-03T19:13:05Z
 sources:
   - id: bin
     resource: ../../package/src/cli/bin.ts
@@ -25,7 +25,7 @@ sources:
     resource: ../../package/src/cli/effective.ts
 x-okfit-integrity:
   generated:
-    body: be9c174ce2d1636a
+    body: 8abd645ae4565309
 ---
 
 # CLI
@@ -57,7 +57,8 @@ workspace-sourced catalog entries — through `upgrade` and write-mode `sync`
 choose interactively or applies latest-in-range non-interactively, and
 rewrites the accepted edits' byte spans in place. It moves npm entries only:
 a `source: "workspace"` entry is a read-only row, and a locked family member
-moves only under `--family <name>` (see
+moves only under `--family <name>`, which scopes the run to the named
+families' members (see
 [upgrade command](../interfaces/upgrade-command.md) and
 [catalog families](../decisions/catalog-families.md)). The shared
 `runUpgrade` core takes the source it owns, so `sync` reuses it for

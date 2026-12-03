@@ -128,7 +128,11 @@ catalogs: {
   as informational and still exits 0. A member's peer is skipped with it: a
   family's peers re-derive only on a `--family` run. `upgrade --yes --family <name>`
   (repeatable) moves each member to its newest version in its breaking line
-  (the major, or the minor on 0.x). That moves versions, so it is the user's
+  (the major, or the minor on 0.x), and nothing else: entries in no family
+  move only on a plain `upgrade`. A stranded-pair warning on such a run means an
+  interop entry it left behind no longer agrees with a moved member: run the
+  command the warning names (a plain `upgrade`, or `--family <its family>`
+  added when the entry is in another family). That moves versions, so it is the user's
   to run. A 0.0.x member never moves under `--family` (`^0.0.3` admits only
   `0.0.3`); it moves only when the user picks a version in the interactive
   table.

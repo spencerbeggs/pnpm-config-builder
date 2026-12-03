@@ -7,7 +7,7 @@ resource: ../../package/src/cli/commands/upgrade.ts
 status: stable
 generated:
   by: okfit/claude-code
-  at: 2026-12-01T01:54:03Z
+  at: 2026-12-03T19:52:18Z
 sources:
   - id: upgrade-ts
     resource: ../../package/src/cli/commands/upgrade.ts
@@ -15,7 +15,7 @@ sources:
     resource: ../../package/src/cli/bin.ts
 x-okfit-integrity:
   generated:
-    body: fa411e9d6638ec63
+    body: 4eaf5b2219856f7e
 ---
 
 # upgrade command
@@ -67,9 +67,32 @@ Declared at `package/src/cli/commands/upgrade.ts:780-786`:
   so `0 up to date` never means "nothing was evaluated". The JSON documents
   are unchanged.[^upgrade-ts]
 - `--check` — a pure drift gate; see below.
-- `--family <name>` (repeatable) — also move the members of this locked
-  family under `--yes`, `--check` and `--dry-run`, and open its group in the
-  interactive table. Each member moves to its own newest version within its
+- `--family <name>` (repeatable) — scope the run to the members of this
+  locked family: `--yes`, `--dry-run`, `--check`, `--preview` and the
+  interactive table move or report only those members, and the table opens
+  its group. Entries in no family, and members of a family the run does not
+  name, are neither moved nor reported, so the run never moves anything a
+  plain `upgrade` owns ([#387](https://github.com/spencerbeggs/rolldown-pnpm-config/issues/387)).
+  An interop entry the run leaves behind is not reconciled, so the run
+  warns about each **stranded pair**: a moved member and a left-behind
+  interop entry in the same catalog where either side's peer range no
+  longer admits the other's version. The warning names the pair and the run
+  that moves the left-behind entry: a plain `upgrade` for an entry in no
+  family, or the same run with `--family <its family>` added for a member of
+  a family the run did not name, since a plain `upgrade` keeps that member
+  locked. A `source: "workspace"` interop entry is never left behind: it
+  stays pinned in its group under `--yes`, `--check` and the interactive
+  table alike, so a disagreement with it is an interop conflict, never a
+  stranded pair. The warning never holds the
+  member back, never counts as drift and never moves the exit code. It goes
+  to stderr under `--yes`, `--dry-run` and the interactive table, and into the
+  report under `--check`. The JSON documents carry it as a `stranded` array,
+  only when non-empty, of `{ catalog, pkg, version, member, memberVersion,
+  declaredBy, range, family? }`: `pkg` is the left-behind entry at `version`,
+  `member` the moved one at `memberVersion`, `declaredBy` (`"pkg"` or
+  `"member"`) the side whose peer `range` fails, and `family`, present only
+  when `pkg` is a member of an unnamed family, that family's name.
+  Each member moves to its own newest version within its
   breaking line: the major from 1.0, the minor for 0.x, never a prerelease
   from a stable pin. A 0.0.x member never moves under `--family`, because
   `^0.0.3` admits only `0.0.3`; move it interactively. Without it, `--yes` and `--check` skip every family
@@ -146,8 +169,8 @@ is the contract:
   failure, or a peer-strategy warning). Both share the single
   non-zero exit code, so the output must distinguish the two families.
 
-A locked family member with a newer version, when `--family` does not name
-its family, is informational: it never counts as drift and never moves the
+A locked family member with a newer version, on a run without `--family`,
+is informational: it never counts as drift and never moves the
 exit code. The human report lists it under `Locked family members with a
 newer version (not drift)` with the `upgrade --yes --family <name>` command
 that would move it.

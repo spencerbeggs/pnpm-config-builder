@@ -9,7 +9,7 @@ tags:
   - release
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:49:44Z
+  at: 2026-12-03T19:13:05Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
@@ -31,14 +31,16 @@ sources:
     last_modified: 2026-11-30T00:00:00Z
 x-okfit-integrity:
   generated:
-    body: d5cf2dacdd97d1d7
+    body: 352d5c19bdd07f79
   verified:
     by: human:spencer
-    at: 2026-11-30T23:59:13Z
-    content: 11b9660355df0352
+    at: 2026-12-03T19:16:36Z
+    content: 32bee825961b37cf
 verified:
   - by: human:spencer
     at: 2026-11-30T23:59:13Z
+  - by: human:spencer
+    at: 2026-12-03T19:16:36Z
 ---
 
 # A catalog declares locked families whose overrides are scoped to their owners
@@ -120,6 +122,11 @@ owners? }`, resolved at build time by `resolveFamilies`:[^families][^catalogs]
 - **`upgrade` moves a member only when asked.** `--yes` and `--check` skip
   members unless `--family <name>` (repeatable) names the family; `--check`
   lists a newer version for a locked member as informational, never drift.
+  `--family` scopes the run to the named families' members: an entry in no
+  family moves only on a plain `upgrade`, so advancing a release line never
+  carries unrelated catalog moves with it. It was additive at first, moving
+  the family on top of a plain run; that let an Effect advance move the
+  build chain as well (#387).
   Interactively a family is one group row whose members are selectable only
   once it is opened.[^upgrade-families]
 - **`overridesFromCatalogs` is removed.** A config that sets it fails the

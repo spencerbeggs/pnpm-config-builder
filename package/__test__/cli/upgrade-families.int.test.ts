@@ -10,9 +10,12 @@ import {
 	readCatalogSource,
 	resolveForWalk,
 	runUpgrade,
+	strandedFromPicks,
+	strandedMessage,
 	walkInteropEdits,
 } from "../../src/cli/commands/upgrade.js";
 import { EXIT_CODES } from "../../src/cli/exit-codes.js";
+import { makePeerFetcher } from "../../src/cli/interop.js";
 import { makeWorkspaceResolver } from "../../src/cli/workspace-resolve.js";
 import { plainText } from "./utils/doc.js";
 import { provideNodeFs } from "./utils/fs.js";
@@ -136,6 +139,102 @@ describe("locked families", () => {
 	);
 });
 
+// #387: `--family` scopes the run to the named families' members. A plain
+// npm entry with a newer in-range version and a second locked family sit
+// beside the `effect` family.
+const SCOPED = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: "4.1.7",
+    "@effect/platform-node": "4.1.5",
+    typescript: "^5.9.0",
+    "@swc/core": "1.2.0",
+   },
+   families: [
+    { name: "effect", members: ["effect", "@effect/*"] },
+    { name: "swc", members: ["@swc/*"] },
+   ],
+  },
+ },
+});
+`;
+const scopedResolver = makeStubResolver({
+	versions: { ...versions, "@swc/core": ["1.2.0", "1.2.4"] },
+});
+
+describe("--family scopes the run to the named families (#387)", () => {
+	it.effect("should move only the family members and leave a non-family entry alone under --yes", () =>
+		Effect.gen(function* () {
+			// Given: a stale non-family entry beside the effect family and a locked swc family
+			const file = writeTmpConfig(SCOPED);
+
+			// When: the run names the effect family
+			const out = yield* runUpgrade({ file, resolver: scopedResolver, workspaceResolver, families: ["effect"] });
+
+			// Then: only effect members moved
+			const written = readFileSync(file, "utf8");
+			expect(written).toContain('typescript: "^5.9.0"');
+			expect(written).toContain('"@swc/core": "1.2.0"');
+			expect(out.changed.map((r) => r.pkg)).toEqual(["effect", "@effect/platform-node"]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should report no drift for a non-family entry under --check", () =>
+		Effect.gen(function* () {
+			// Given: the family is already current but typescript is stale
+			const file = writeTmpConfig(SCOPED.replace('effect: "4.1.7"', 'effect: "4.1.9"').replace('"4.1.5"', '"4.1.8"'));
+
+			// When: a dry run names the effect family
+			const out = yield* runUpgrade({
+				file,
+				resolver: scopedResolver,
+				workspaceResolver,
+				dryRun: true,
+				families: ["effect"],
+			});
+
+			// Then: nothing drifts
+			expect(out.changed).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should not list another locked family's newer member as locked", () =>
+		Effect.gen(function* () {
+			// Given: swc is locked with a newer member and is not named
+			const file = writeTmpConfig(SCOPED);
+
+			// When: the run names only effect
+			const out = yield* runUpgrade({
+				file,
+				resolver: scopedResolver,
+				workspaceResolver,
+				dryRun: true,
+				families: ["effect"],
+			});
+
+			// Then: swc is not reported
+			expect(out.locked).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should still move the non-family entry and report locked members without --family", () =>
+		Effect.gen(function* () {
+			// Given: the same config
+			const file = writeTmpConfig(SCOPED);
+
+			// When: a plain run
+			const out = yield* runUpgrade({ file, resolver: scopedResolver, workspaceResolver });
+
+			// Then: typescript moves and both locked families are reported
+			expect(readFileSync(file, "utf8")).toContain('typescript: "^5.9.3"');
+			expect(out.locked.map((r) => r.pkg)).toEqual(["effect", "@effect/platform-node", "@swc/core"]);
+		}).pipe(provideNodeFs),
+	);
+});
+
 const session = CliUiTest.session({ color: "none", interactive: false });
 const layer = stubResolverLayer({ versions });
 
@@ -217,15 +316,17 @@ describe("interop groups with a locked member", () => {
 		}).pipe(provideNodeFs),
 	);
 
+	// #387: --family scopes the run, so the non-family dependent no longer
+	// moves with the family member (it used to be pulled along).
 	it.effect(
-		"--family moves the locked interop member to the version its report advertised, and the dependent with it",
+		"--family moves the locked interop member to the version its report advertised and leaves the non-family dependent",
 		() =>
 			Effect.gen(function* () {
 				const file = writeTmpConfig(INTEROP);
 				const out = yield* runUpgrade({ file, resolver: interopResolver, families: ["effect"] });
 				const written = readFileSync(file, "utf8");
 				expect(written).toContain('effect: { dependency: "4.1.9"');
-				expect(written).toContain('"@effect/vitest": { dependency: "^4.1.5"');
+				expect(written).toContain('"@effect/vitest": { dependency: "^4.1.0"');
 				expect(out.conflicts).toEqual([]);
 				expect(out.locked).toEqual([]);
 			}).pipe(provideNodeFs),
@@ -442,6 +543,351 @@ export const plugin = PnpmConfigPlugin({
 			const written = readFileSync(file, "utf8");
 			expect(written).toContain('effect: { dependency: "4.2.3", peer: { value: "~4.2.0"');
 			expect(written).toContain('"@effect/chat-discord": { dependency: "4.2.3", peer: { value: "~4.2.0"');
+		}).pipe(provideNodeFs),
+	);
+});
+
+// A left-behind interop entry: not in the named family, so --family never
+// moves or reconciles it. The warning is the only trace of the split.
+describe("--family warns about stranded interop pairs", () => {
+	const strandedResolver = (peers: Record<string, Record<string, Record<string, string>>>) =>
+		makeStubResolver({
+			versions: { effect: ["4.1.7", "4.1.9"], "@effect/vitest": ["4.1.0", "4.1.5"] },
+			peerDependencies: peers,
+		});
+
+	it.effect(
+		"should move the member and report the pair when the left-behind entry peers on a range the new version fails",
+		() =>
+			Effect.gen(function* () {
+				// Given: @effect/vitest 4.1.0 peers on effect below 4.1.9
+				const file = writeTmpConfig(INTEROP);
+				const resolver = strandedResolver({ "@effect/vitest": { "4.1.0": { effect: "<4.1.9" } } });
+
+				// When: the run names the effect family
+				const out = yield* runUpgrade({ file, resolver, families: ["effect"] });
+
+				// Then: effect moved and the pair is reported
+				expect(readFileSync(file, "utf8")).toContain('effect: { dependency: "4.1.9"');
+				expect(out.stranded).toEqual([
+					{
+						catalog: "fx",
+						pkg: "@effect/vitest",
+						version: "4.1.0",
+						member: "effect",
+						memberVersion: "4.1.9",
+						declaredBy: "pkg",
+						range: "<4.1.9",
+					},
+				]);
+			}).pipe(provideNodeFs),
+	);
+
+	it.effect(
+		"should report the pair when the moved member's new version peers on a range the left-behind entry fails",
+		() =>
+			Effect.gen(function* () {
+				// Given: effect 4.1.9 peers on @effect/vitest ^4.1.5, left behind at 4.1.0
+				const file = writeTmpConfig(INTEROP);
+				const resolver = strandedResolver({ effect: { "4.1.9": { "@effect/vitest": "^4.1.5" } } });
+
+				// When: the run names the effect family
+				const out = yield* runUpgrade({ file, resolver, families: ["effect"] });
+
+				// Then: the member-declared pair is reported and the member still moved
+				expect(readFileSync(file, "utf8")).toContain('effect: { dependency: "4.1.9"');
+				expect(out.stranded).toEqual([
+					{
+						catalog: "fx",
+						pkg: "@effect/vitest",
+						version: "4.1.0",
+						member: "effect",
+						memberVersion: "4.1.9",
+						declaredBy: "member",
+						range: "^4.1.5",
+					},
+				]);
+			}).pipe(provideNodeFs),
+	);
+
+	it.effect("should report nothing when the left-behind peer range admits the new version", () =>
+		Effect.gen(function* () {
+			// Given: @effect/vitest 4.1.0 peers on effect ^4.1.0, which 4.1.9 satisfies
+			const file = writeTmpConfig(INTEROP);
+			const resolver = strandedResolver({ "@effect/vitest": { "4.1.0": { effect: "^4.1.0" } } });
+
+			// When: the run names the effect family
+			const out = yield* runUpgrade({ file, resolver, families: ["effect"] });
+
+			// Then: no stranded rows
+			expect(out.stranded).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should report nothing on a plain run without --family", () =>
+		Effect.gen(function* () {
+			// Given: the peer range that strands @effect/vitest on a family run
+			const file = writeTmpConfig(INTEROP);
+			const resolver = strandedResolver({ "@effect/vitest": { "4.1.0": { effect: "<4.1.9" } } });
+
+			// When: a plain run
+			const out = yield* runUpgrade({ file, resolver });
+
+			// Then: no stranded rows
+			expect(out.stranded).toEqual([]);
+		}).pipe(provideNodeFs),
+	);
+});
+
+describe("upgrade --family prints stranded interop pairs", () => {
+	const strandedLayer = stubResolverLayer({
+		versions: { effect: ["4.1.7", "4.1.9"], "@effect/vitest": ["4.1.0", "4.1.5"] },
+		peerDependencies: { "@effect/vitest": { "4.1.0": { effect: "<4.1.9" } } },
+	});
+	const strandedRow = {
+		catalog: "fx",
+		pkg: "@effect/vitest",
+		version: "4.1.0",
+		member: "effect",
+		memberVersion: "4.1.9",
+		declaredBy: "pkg",
+		range: "<4.1.9",
+	};
+
+	it.effect("should warn on stderr and still write the member under --yes", () =>
+		Effect.gen(function* () {
+			// Given: a left-behind @effect/vitest that peers on effect below 4.1.9
+			const file = writeTmpConfig(INTEROP);
+			const s = yield* session;
+
+			// When: --yes names the effect family
+			const exit = yield* runUpgradeCommand(s, strandedLayer, ["--yes", "--family", "effect", file]);
+
+			// Then: the run succeeds, effect moved, and the warning names the pair and the plain run
+			expect(Exit.isSuccess(exit)).toBe(true);
+			expect(readFileSync(file, "utf8")).toContain('effect: { dependency: "4.1.9"');
+			const stderr = yield* s.stderr;
+			expect(stderr).toContain("Stranded interop pairs");
+			expect(stderr).toContain("@effect/vitest@4.1.0 peers on effect <4.1.9");
+			expect(stderr).toContain("rolldown-pnpm-config upgrade");
+		}),
+	);
+
+	it.effect("should carry stranded in --check json without counting it as drift", () =>
+		Effect.gen(function* () {
+			// Given: the family member would move, and the pair is stranded
+			const file = writeTmpConfig(INTEROP);
+			const s = yield* session;
+
+			// When: --check names the effect family
+			const exit = yield* runUpgradeCommand(s, strandedLayer, [
+				"--check",
+				"--format",
+				"json",
+				"--family",
+				"effect",
+				file,
+			]);
+
+			// Then: drift is only the member; stranded rides along
+			expect(Exit.isSuccess(exit)).toBe(true);
+			const doc = JSON.parse((yield* s.stdout).trim());
+			expect(doc.drift.map((r: { pkg: string }) => r.pkg)).toEqual(["effect"]);
+			expect(doc.stranded).toEqual([strandedRow]);
+		}),
+	);
+
+	it("should leave --check in sync with exit 0 when only a stranded pair exists", () => {
+		// Given: no drift and one stranded row
+		// When: the check outcome is built
+		const outcome = checkOutcome([], [], [{ ...strandedRow, declaredBy: "pkg" as const }]);
+
+		// Then: informational only
+		expect(outcome.exitCode).toBe(0);
+		const text = plainText(outcome.doc);
+		expect(text).toContain("Catalogs are in sync.");
+		expect(text).toContain("Stranded interop pairs");
+	});
+});
+
+describe("the interactive picks check for stranded pairs", () => {
+	it.effect("should report a pick that moves a member past a left-behind entry's peer range", () =>
+		Effect.gen(function* () {
+			// Given: the walk picked effect 4.1.9 and left @effect/vitest at ^4.1.0
+			const file = writeTmpConfig(INTEROP);
+			const { entries } = yield* readCatalogSource(file);
+			const effect = entries.find((e) => e.pkg === "effect");
+			const vitest = entries.find((e) => e.pkg === "@effect/vitest");
+			if (effect === undefined || vitest === undefined) return yield* Effect.die("fixture entries missing");
+			const walk = yield* resolveForWalk([effect], interopResolver, ReleaseAgeGate.combine(), () => Effect.void);
+			const item = walk.items.find((i) => i.entry.pkg === "effect");
+			const chosen = item?.candidates.find((c) => c.version === "4.1.9");
+			if (item === undefined || chosen === undefined) return yield* Effect.die("no effect 4.1.9 candidate");
+			const peers = makeStubResolver({
+				peerDependencies: { "@effect/vitest": { "4.1.0": { effect: "<4.1.9" } } },
+			});
+
+			// When: the picks are checked against the left-behind entries
+			const stranded = yield* strandedFromPicks([{ item, chosen }], [vitest], makePeerFetcher(peers));
+
+			// Then: the pair is reported
+			expect(stranded.map((p) => [p.pkg, p.member, p.memberVersion, p.declaredBy])).toEqual([
+				["@effect/vitest", "effect", "4.1.9", "pkg"],
+			]);
+		}).pipe(provideNodeFs),
+	);
+});
+
+// Two families, each with an interop member: naming one strands the other (#390).
+const TWO_FAMILIES = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: { dependency: "4.1.7", peer: { value: "^4.1.7", strategy: "interop" } },
+    vitest: { dependency: "3.0.0", peer: { value: "^3.0.0", strategy: "interop" } },
+   },
+   families: [
+    { name: "effect", members: ["effect"] },
+    { name: "vitest", members: ["vitest"] },
+   ],
+  },
+ },
+});
+`;
+const twoFamiliesResolver = makeStubResolver({
+	versions: { effect: ["4.1.7", "4.1.9"], vitest: ["3.0.0", "3.1.0"] },
+	peerDependencies: { vitest: { "3.0.0": { effect: "<4.1.9" } } },
+});
+
+describe("--family strands a member of an unnamed family", () => {
+	it.effect("should carry the left-behind member's family on the stranded row", () =>
+		Effect.gen(function* () {
+			// Given: vitest (family vitest) peers on effect below 4.1.9
+			const file = writeTmpConfig(TWO_FAMILIES);
+
+			// When: the run names only the effect family
+			const out = yield* runUpgrade({ file, resolver: twoFamiliesResolver, families: ["effect"] });
+
+			// Then: the row names the vitest family
+			expect(out.stranded).toEqual([
+				{
+					catalog: "fx",
+					pkg: "vitest",
+					version: "3.0.0",
+					member: "effect",
+					memberVersion: "4.1.9",
+					declaredBy: "pkg",
+					range: "<4.1.9",
+					family: "vitest",
+				},
+			]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should name the --family remedy, not a plain upgrade, for a stranded family member", () =>
+		Effect.gen(function* () {
+			// Given: the same stranded vitest member
+			const file = writeTmpConfig(TWO_FAMILIES);
+			const out = yield* runUpgrade({ file, resolver: twoFamiliesResolver, families: ["effect"] });
+
+			// When: the warning is rendered for the run's families
+			const message = strandedMessage(out.stranded, ["effect"]);
+
+			// Then: it adds the vitest family to the run and never offers a plain upgrade
+			expect(message).toContain("add --family vitest to move them");
+			expect(message).toContain("`rolldown-pnpm-config upgrade --family effect --family vitest`");
+			expect(message).not.toContain("A plain `rolldown-pnpm-config upgrade`");
+		}).pipe(provideNodeFs),
+	);
+});
+
+describe("strandedMessage over a mixed set of left-behind entries", () => {
+	it("should print both remedies when one entry is in no family and one is in an unnamed family", () => {
+		// Given: one left-behind entry in no family and one in the vitest family
+		const base = {
+			catalog: "fx",
+			member: "effect",
+			memberVersion: "4.1.9",
+			declaredBy: "pkg",
+			range: "<4.1.9",
+		} as const;
+		const stranded = [
+			{ ...base, pkg: "@effect/vitest", version: "4.1.0" },
+			{ ...base, pkg: "vitest", version: "3.0.0", family: "vitest" },
+		];
+
+		// When: the warning is rendered
+		const message = strandedMessage(stranded, ["effect"]);
+
+		// Then: each kind gets its own remedy
+		expect(message).toContain(
+			"A plain `rolldown-pnpm-config upgrade` (without --family) moves the left-behind entries in no family.",
+		);
+		expect(message).toContain("add --family vitest to move them");
+	});
+});
+
+// A workspace interop entry in no family that peers on a family member (#390).
+const WORKSPACE_BESIDE_FAMILY = `import { PnpmConfigPlugin } from "rolldown-pnpm-config";
+export const plugin = PnpmConfigPlugin({
+ name: "@test/cfg",
+ catalogs: {
+  fx: {
+   packages: {
+    effect: { dependency: "4.1.7", peer: { value: "^4.1.7", strategy: "interop" } },
+    "@fix/bumped": { dependency: "^0.2.0", peer: { value: "^0.2.0", strategy: "interop" }, source: "workspace" },
+   },
+   families: [{ name: "effect", members: ["effect"] }],
+  },
+ },
+});
+`;
+const workspaceBesideResolver = makeStubResolver({ versions: { effect: ["4.1.7", "4.1.9"] } });
+const bumpedPeers = (pkg: string) => (pkg === "@fix/bumped" ? { effect: "<4.1.9" } : undefined);
+
+describe("--family keeps a workspace interop entry pinned in its group", () => {
+	it.effect("should report the workspace entry as a conflict under --yes, never as a stranded pair", () =>
+		Effect.gen(function* () {
+			// Given: the workspace entry @fix/bumped peers on effect below 4.1.9
+			const file = writeTmpConfig(WORKSPACE_BESIDE_FAMILY);
+
+			// When: the run names the effect family
+			const out = yield* runUpgrade({
+				file,
+				resolver: workspaceBesideResolver,
+				families: ["effect"],
+				manifestPeers: bumpedPeers,
+			});
+
+			// Then: the pinned entry constrains effect through the group, and is not stranded
+			expect(out.stranded).toEqual([]);
+			expect(out.conflicts.map((c) => c.pkg)).toEqual(["@fix/bumped"]);
+		}).pipe(provideNodeFs),
+	);
+
+	it.effect("should pin the workspace entry in the scoped walk's group without making it a row", () =>
+		Effect.gen(function* () {
+			// Given: the walk sees only the effect family's entries
+			const file = writeTmpConfig(WORKSPACE_BESIDE_FAMILY);
+			const { entries } = yield* readCatalogSource(file);
+			const scoped = entries.filter((e) => e.family === "effect");
+
+			// When: the walk resolves with the out-of-scope entries passed as pinned
+			const walk = yield* resolveForWalk(
+				scoped,
+				workspaceBesideResolver,
+				ReleaseAgeGate.combine(),
+				() => Effect.void,
+				bumpedPeers,
+				entries.filter((e) => !scoped.includes(e)),
+			);
+
+			// Then: @fix/bumped is a pinned group member, as runUpgrade keeps it, and no row
+			expect([...walk.pinned].map((e) => e.pkg)).toEqual(["@fix/bumped"]);
+			expect(walk.interopModels.get("fx")?.members.has("@fix/bumped")).toBe(true);
+			expect(walk.items.map((i) => i.entry.pkg)).toEqual(["effect"]);
 		}).pipe(provideNodeFs),
 	);
 });

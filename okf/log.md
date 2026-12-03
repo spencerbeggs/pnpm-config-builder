@@ -1,5 +1,12 @@
 # Log
 
+## 2026-12-03
+
+* Updated A catalog declares locked families whose overrides are scoped to their owners
+* Updated CLI
+* Updated family
+* Updated upgrade command
+
 ## 2026-12-01
 
 * Updated A catalog declares locked families whose overrides are scoped to their owners

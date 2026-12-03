@@ -33,7 +33,8 @@ plugin's config in place (`upgrade`, `sync`), writes the repository's own
   or the build fails. Never edit a workspace entry's `dependency` or
   `.changeset/catalog-sync.md` by hand.
 - A family member (`catalogs.<name>.families`) is locked: an exact version,
-  moved only by `upgrade --family <name>`, which is the user's to run.
+  moved only by `upgrade --family <name>`, which is the user's to run and
+  moves nothing outside the named families.
 - Keep `private: true` in source; publishability is
   `publishConfig.access: "public"`.
 - A gate's exit 1 is not proof of drift. Read `evaluated` and each

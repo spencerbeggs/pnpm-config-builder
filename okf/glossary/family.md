@@ -6,7 +6,7 @@ status: draft
 resource: ../../package/src/plugin/families.ts
 generated:
   by: okfit/claude-code
-  at: 2026-11-30T23:24:43Z
+  at: 2026-12-03T19:13:05Z
 sources:
   - id: families
     resource: ../../package/src/plugin/families.ts
@@ -14,7 +14,7 @@ sources:
     resource: ../../package/src/catalogs.ts
 x-okfit-integrity:
   generated:
-    body: 78257264f5b587bd
+    body: 3a1a24f7d2965fef
 ---
 
 # family
@@ -33,7 +33,7 @@ Every member is **locked**:[^families]
   `source: "workspace"`;
 - `upgrade --yes` and `--check` leave it alone unless `--family <name>`
   names its family, and the interactive table shows the family as one group
-  row to open;
+  row to open; a `--family` run touches only the named families' members;
 - a package belongs to at most one family, and a family `name` is unique
   across the whole config, not only within its catalog.
 
