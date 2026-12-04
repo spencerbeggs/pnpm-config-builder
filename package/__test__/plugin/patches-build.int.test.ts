@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 // package/__test__/plugin/patches-build.int.test.ts
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

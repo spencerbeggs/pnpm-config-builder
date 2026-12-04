@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { describe, expect, it } from "@effect/vitest";
 import { CliUiTest } from "@effected/cli-kit/ui/testing";
 import { Effect, Exit, Layer } from "effect";

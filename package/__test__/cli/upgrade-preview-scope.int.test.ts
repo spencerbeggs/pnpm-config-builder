@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { runUpgradePreview } from "../../src/cli/commands/upgrade.js";

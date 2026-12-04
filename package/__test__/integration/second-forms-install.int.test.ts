@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { rmSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import type { PluginConfig } from "../../src/define-plugin.js";

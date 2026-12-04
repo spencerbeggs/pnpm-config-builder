@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "@effect/vitest";
 import { CliUiTest } from "@effected/cli-kit/ui/testing";

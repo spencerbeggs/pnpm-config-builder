@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import {
 	chmodSync,
 	lstatSync,

@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 // Needs the network: it resolves is-number from the npm registry (like the other install
 // tests, which fetch pnpm 12.24). A file: dependency has no version range for an override to
 // pin, so the pinned/unpinned difference has to be a real registry version.

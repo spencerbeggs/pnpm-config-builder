@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { readFileSync } from "node:fs";
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";

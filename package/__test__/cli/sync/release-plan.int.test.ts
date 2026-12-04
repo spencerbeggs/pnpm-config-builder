@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { fileURLToPath } from "node:url";
 import { NodeFileSystem, NodePath } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";

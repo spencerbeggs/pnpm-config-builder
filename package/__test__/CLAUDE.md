@@ -28,10 +28,16 @@ __test__/
 
 ## Rules
 
-- **Classification is by filename, not location.** `*.e2e.test.ts` is always
-  e2e regardless of which directory it sits in. Same for `*.int.test.ts`.
-  Unit tests (`*.test.ts`) may be grouped into topic subdirectories such as
-  `cli/`, `plugin/`, or `runtime/`.
+- **Name by category, and tag the file to match.** `*.e2e.test.ts` is an e2e
+  test and `*.int.test.ts` an integration test, regardless of which directory
+  it sits in. The filename no longer applies the tag: open each such file
+  with a `/** @module-tag e2e */` or `/** @module-tag int */` comment, or it
+  runs with Vitest's five-second timeout and no retries. Unit tests
+  (`*.test.ts`) carry no tag and may be grouped into topic subdirectories
+  such as `cli/`, `plugin/`, or `runtime/`.
+- **A new package's tests run only once it is a project.** The root
+  `vitest.config.ts` lists one project per package with tests; add an entry
+  there for a new one.
 - **`*.test-d.ts` are compile-time type tests.** They assert types (e.g. the
   `PluginConfig` ↔ settings-catalog drift guard) and run under the typecheck
   pass, not the runtime test pass.

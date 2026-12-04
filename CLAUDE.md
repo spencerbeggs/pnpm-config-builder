@@ -246,8 +246,8 @@ which is not in this repo — see `okf/runbooks/release-and-publish.md`.
 
 - **Framework**: [Vitest](https://vitest.dev/) with v8 coverage provider
 - **Pool**: Uses `forks` (not threads) for broader compatibility
-- **Config**: `vitest.config.ts` wires `AgentPlugin` from `@vitest-agent/plugin` into `defineConfig` from `vitest/config`; `AgentPlugin.discover()` supplies workspace `projects` and `tags`
-- **CI**: `pnpm run ci:test` sets `CI=true` and enables coverage
+- **Config**: `vitest.config.ts` wires `AgentPlugin` from `@vitest-agent/plugin` into `defineConfig` from `vitest/config`; the config lists its `projects` (one per package with tests) and spreads `AgentPlugin.TAGS` into `tags`. An `*.e2e.test.ts` or `*.int.test.ts` file carries its tag in a `@module-tag` comment, not by its name
+- **CI**: `pnpm run ci:test` sets `CI=true` and passes `--coverage`; a plain `pnpm run test` collects no coverage
 
 ### Test Directory
 

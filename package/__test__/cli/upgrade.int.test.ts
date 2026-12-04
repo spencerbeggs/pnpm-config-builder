@@ -1,3 +1,6 @@
+/**
+ * @module-tag int
+ */
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
